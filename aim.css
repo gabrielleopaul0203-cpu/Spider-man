@@ -1,0 +1,29 @@
+/* Curseur de visée central + bouton de toile */
+#sv-cross{position:fixed;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;z-index:8;pointer-events:none;
+  display:none;filter:drop-shadow(0 0 1.5px rgba(16,12,36,.95)) drop-shadow(0 0 3px rgba(16,12,36,.55))}
+#sv-cross.on{display:block}
+#sv-cross svg{width:100%;height:100%;overflow:visible}
+#sv-cross .ring,#sv-cross .tick,#sv-cross .dot{fill:none;stroke:#fff6e6;stroke-linecap:round;transition:stroke .12s,opacity .12s,transform .14s;transform-origin:0 0}
+#sv-cross .ring{stroke-width:1.7;opacity:.78}
+#sv-cross .dot{fill:#fff6e6;stroke:none;opacity:.95}
+#sv-cross .tick{stroke-width:2.2;opacity:0;transform:scale(1.35)}
+/* La visée touche un mur mais la toile n'y tient pas (trop loin, trop près, trop bas, caché, vitre...) */
+#sv-cross[data-state=solid] .ring{opacity:.5;stroke:#c9c2d6}
+#sv-cross[data-state=solid] .dot{fill:#c9c2d6;opacity:.7}
+/* Accrochable : le curseur se referme en doré */
+#sv-cross[data-state=ok] .ring{stroke:#ffbd75;opacity:1;stroke-width:2;transform:scale(.86)}
+#sv-cross[data-state=ok] .dot{fill:#ffbd75;opacity:1}
+#sv-cross[data-state=ok] .tick{stroke:#ffbd75;opacity:1;transform:scale(1)}
+#sv-cross.fire .ring{transform:scale(1.25);opacity:.2}
+#sv-web{position:fixed;right:max(92px,calc(env(safe-area-inset-right,0px) + 92px));bottom:max(22px,env(safe-area-inset-bottom,0px));z-index:9;display:none;
+  align-items:center;gap:10px;height:54px;padding:0 20px 0 16px;border:0;border-radius:3em;cursor:pointer;
+  background:#ffbd75;color:#201b34;font:italic 800 20px/1 "Barlow Condensed",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;
+  box-shadow:0 0 0 2px #201b34,0 3px 0 2px #ef6161,0 6px 18px rgba(16,12,36,.5);touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;transition:background .1s,transform .08s}
+#sv-web.on{display:flex}
+#sv-web svg{width:26px;height:26px;flex:none}
+#sv-web kbd{font:700 12px/1 system-ui,sans-serif;letter-spacing:0;padding:4px 6px;border-radius:4px;background:#201b34;color:#ffedcf}
+#sv-web:hover{background:#ffce94}
+#sv-web.down,#sv-web:active{background:#ff9f74;transform:translateY(2px)}
+#sv-web.hooked{background:#9ff0e0}
+@media (pointer:coarse){#sv-web{display:none!important}}

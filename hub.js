@@ -21,6 +21,15 @@ hub.innerHTML = `
   <button class="play" id="hub-play">Jouer</button>
 
   <section>
+    <h2>Personnage</h2>
+    <div class="skins" id="hub-skins">
+      <button type="button" class="skin" data-skin="rook"><img alt="" src="./assets/rook-B8orgw4r.webp"><b>Rook</b><span>Féminin</span></button>
+      <button type="button" class="skin" data-skin="kai"><img alt="" src="./assets/kai-Cp9SFhKV.webp"><b>Kai</b><span>Masculin</span></button>
+    </div>
+    <p class="state" id="hub-skin-msg"></p>
+  </section>
+
+  <section>
     <h2>Compte</h2>
     <div id="hub-out"><button id="hub-login" class="alt" style="width:100%">Se connecter avec Google</button>
       <p class="msg" id="hub-cfg" hidden>Firebase n'est pas configuré (voir FIREBASE-SETUP.md).</p></div>
@@ -61,7 +70,7 @@ const msg = t => { $('#hub-msg', hub).textContent = t || ''; };
   const t = setInterval(() => {
     const dawn = document.getElementById('dawn');
     const pct = parseInt(document.getElementById('dawn-percent')?.textContent || '', 10);
-    const done = !dawn || dawn.hidden || getComputedStyle(dawn).display === 'none' || getComputedStyle(dawn).visibility === 'hidden';
+    const done = !dawn || dawn.hidden || dawn.classList.contains('ready');
     if (done && document.readyState === 'complete' && performance.now() > 1500) {
       bar.style.width = '100%'; state.textContent = 'Prêt !'; clearInterval(t);
     } else {
@@ -70,6 +79,39 @@ const msg = t => { $('#hub-msg', hub).textContent = t || ''; };
     }
   }, 250);
 }
+
+/* ---------- Skin du personnage (choix sauvegardé par le jeu, puis synchronisé avec le compte) ---------- */
+const SKINS = { rook: { name: 'Rook', img: './assets/rook-B8orgw4r.webp' }, kai: { name: 'Kai', img: './assets/kai-Cp9SFhKV.webp' } };
+function currentSkin() {
+  const live = window.__sv?.wardrobe?.person?.id;
+  if (live && SKINS[live]) return live;
+  try { const p = JSON.parse(store.get('swing-character') || '{}').person; if (SKINS[p]) return p; } catch {}
+  return 'rook';
+}
+window.__hubSkin = currentSkin;
+function paintSkins() {
+  const cur = currentSkin(), ready = !!window.__sv?.wardrobe;
+  for (const b of hub.querySelectorAll('.skin')) {
+    b.classList.toggle('on', b.dataset.skin === cur);
+    b.setAttribute('aria-pressed', String(b.dataset.skin === cur));
+    b.disabled = !ready;
+  }
+  $('#hub-skin-msg', hub).textContent = ready ? '' : 'Disponible une fois le jeu chargé.';
+}
+for (const b of hub.querySelectorAll('.skin')) {
+  b.onclick = async () => {
+    const id = b.dataset.skin, w = window.__sv?.wardrobe;
+    if (!w || id === currentSkin()) return;
+    const msgEl = $('#hub-skin-msg', hub);
+    for (const x of hub.querySelectorAll('.skin')) x.disabled = true;
+    msgEl.textContent = 'Changement de personnage…';
+    try { await w.cast(id); } catch (e) { console.error(e); }
+    paintSkins();
+    window.dispatchEvent(new CustomEvent('hub-skin', { detail: currentSkin() }));
+  };
+}
+paintSkins();
+setInterval(paintSkins, 1000);
 
 /* ---------- Firebase ---------- */
 if (!configured) {
@@ -147,7 +189,7 @@ async function init() {
   let room = null, unsub = null, beat = null, tick = null, players = [];
   const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const genCode = () => Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
-  const me = () => ({ name: user.displayName || 'Joueur', photo: user.photoURL || '', lastSeen: Date.now() });
+  const me = () => ({ name: user.displayName || 'Joueur', photo: user.photoURL || '', skin: currentSkin(), lastSeen: Date.now() });
 
   function render() {
     const ul = $('#hub-players', hub); ul.textContent = '';
@@ -156,6 +198,8 @@ async function init() {
       const li = el('li');
       if (p.photo) li.append(el('img', { src: p.photo, alt: '', referrerPolicy: 'no-referrer' }));
       li.append(el('span', { textContent: p.name }));
+      const sk = SKINS[p.skin];
+      if (sk) li.append(el('em', { textContent: sk.name, title: 'Personnage choisi' }));
       if (p.uid === user.uid) li.append(el('b', { textContent: 'TOI' }));
       ul.append(li);
     }
@@ -164,7 +208,7 @@ async function init() {
     room = code;
     await F.setDoc(F.doc(db, 'rooms', code, 'players', user.uid), me());
     unsub = F.onSnapshot(F.collection(db, 'rooms', code, 'players'), s => { players = s.docs.map(d => ({ uid: d.id, ...d.data() })); render(); });
-    beat = setInterval(() => F.updateDoc(F.doc(db, 'rooms', code, 'players', user.uid), { lastSeen: Date.now() }).catch(() => {}), 15000);
+    beat = setInterval(() => F.updateDoc(F.doc(db, 'rooms', code, 'players', user.uid), { lastSeen: Date.now(), skin: currentSkin() }).catch(() => {}), 15000);
     tick = setInterval(render, 10000);
     $('#hub-room-code', hub).textContent = code;
     $('#hub-room-off', hub).hidden = true; $('#hub-room-on', hub).hidden = false; msg('');
@@ -191,6 +235,10 @@ async function init() {
     } catch (e) { msg('Impossible de rejoindre : ' + (e.code || e.message)); }
   };
   $('#hub-leave', hub).onclick = leave;
+  // Les autres joueurs du salon voient ton personnage dès que tu en changes.
+  addEventListener('hub-skin', () => {
+    if (room && user) F.updateDoc(F.doc(db, 'rooms', room, 'players', user.uid), { skin: currentSkin() }).catch(() => {});
+  });
 
   /* --- État de connexion --- */
   A.onAuthStateChanged(auth, async u => {
