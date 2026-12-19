@@ -189,7 +189,9 @@ async function init() {
   let room = null, unsub = null, beat = null, tick = null, players = [];
   const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const genCode = () => Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
-  const me = () => ({ name: user.displayName || 'Joueur', photo: user.photoURL || '', skin: currentSkin(), lastSeen: Date.now() });
+  const suit = () => { try { return JSON.parse(localStorage.getItem('swing-hero') || '{}').suit || 'none'; } catch { return 'none'; } };
+  const SUITN = { none: '', classic: 'Classique', miles: 'Rouge & Noir', noir: 'Noir', crimson: 'Écarlate', stealth: 'Fantôme', sunset: 'Aube', neon: 'Néon', gold: 'Doré' };
+  const me = () => ({ name: user.displayName || 'Joueur', photo: user.photoURL || '', skin: currentSkin(), suit: suit(), lastSeen: Date.now() });
 
   function render() {
     const ul = $('#hub-players', hub); ul.textContent = '';
@@ -199,7 +201,7 @@ async function init() {
       if (p.photo) li.append(el('img', { src: p.photo, alt: '', referrerPolicy: 'no-referrer' }));
       li.append(el('span', { textContent: p.name }));
       const sk = SKINS[p.skin];
-      if (sk) li.append(el('em', { textContent: sk.name, title: 'Personnage choisi' }));
+      if (sk) li.append(el('em', { textContent: sk.name + (SUITN[p.suit] ? ' · ' + SUITN[p.suit] : ''), title: 'Personnage et costume choisis' }));
       if (p.uid === user.uid) li.append(el('b', { textContent: 'TOI' }));
       ul.append(li);
     }
@@ -208,7 +210,7 @@ async function init() {
     room = code;
     await F.setDoc(F.doc(db, 'rooms', code, 'players', user.uid), me());
     unsub = F.onSnapshot(F.collection(db, 'rooms', code, 'players'), s => { players = s.docs.map(d => ({ uid: d.id, ...d.data() })); render(); });
-    beat = setInterval(() => F.updateDoc(F.doc(db, 'rooms', code, 'players', user.uid), { lastSeen: Date.now(), skin: currentSkin() }).catch(() => {}), 15000);
+    beat = setInterval(() => F.updateDoc(F.doc(db, 'rooms', code, 'players', user.uid), { lastSeen: Date.now(), skin: currentSkin(), suit: suit() }).catch(() => {}), 15000);
     tick = setInterval(render, 10000);
     $('#hub-room-code', hub).textContent = code;
     $('#hub-room-off', hub).hidden = true; $('#hub-room-on', hub).hidden = false; msg('');
@@ -238,6 +240,9 @@ async function init() {
   // Les autres joueurs du salon voient ton personnage dès que tu en changes.
   addEventListener('hub-skin', () => {
     if (room && user) F.updateDoc(F.doc(db, 'rooms', room, 'players', user.uid), { skin: currentSkin() }).catch(() => {});
+  });
+  addEventListener('hub-suit', () => {
+    if (room && user) F.updateDoc(F.doc(db, 'rooms', room, 'players', user.uid), { suit: suit() }).catch(() => {});
   });
 
   /* --- État de connexion --- */

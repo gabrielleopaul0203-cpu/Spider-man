@@ -107,6 +107,21 @@ swap("warp-put", "N=Nh(N);const U=g.length/3;", "N=Nh(N);i.warp&&(N=N.clone(),i.
 swap("warp-finish", "function z(N){const D=new Xt,F=(U,V,P)=>D.setAttribute(U,new Pt(V,P));",
      "function z(N){i.warp&&__warpRig(i.warp,i.scene,t,l,h,r);const D=new Xt,F=(U,V,P)=>D.setAttribute(U,new Pt(V,P));")
 
+# 10. Expose les classes three.js du bundle (ennemis, effets) et la scene principale rendue avec la camera du joueur.
+swap(
+    "expose-three",
+    "function Iz(i,e,t={}){Object.assign(window.__sv||(window.__sv={}),{camera:i,ctl:e});",
+    "function __svT(){return{V3:Q,Color:At,Quat:_i,Mat4:Nt,Obj:Cn,Group:Mo,Mesh:Rn,InstMesh:ac,Box:vc,Cyl:Lu,"
+    "Capsule:Kp,Plane:Eo,Sphere:Mc,Circle:Zp,Basic:Ss,Std:Du,Line:ds,Geom:Xt,Shader:ii,Attr:Pt}}"
+    "function Iz(i,e,t={}){Object.assign(window.__sv||(window.__sv={}),{camera:i,ctl:e,T:__svT()});",
+)
+swap(
+    "expose-scene",
+    "this.render=function(ae,Ie){if(Ie!==void 0&&Ie.isCamera!==!0){",
+    "this.render=function(ae,Ie){ae.isScene&&Ie===window.__sv?.camera&&ae.matrixWorldAutoUpdate===!0&&(window.__sv.scene=ae,window.__sv.beforeRender&&window.__sv.beforeRender(ae,Ie));"
+    "if(Ie!==void 0&&Ie.isCamera!==!0){",
+)
+
 open(dst, "w", encoding="utf-8").write(s)
 print("ok:", dst)
 
