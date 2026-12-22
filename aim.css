@@ -15,15 +15,25 @@
 #sv-cross[data-state=ok] .dot{fill:#ffbd75;opacity:1}
 #sv-cross[data-state=ok] .tick{stroke:#ffbd75;opacity:1;transform:scale(1)}
 #sv-cross.fire .ring{transform:scale(1.25);opacity:.2}
-#sv-web{position:fixed;right:max(92px,calc(env(safe-area-inset-right,0px) + 92px));bottom:max(22px,env(safe-area-inset-bottom,0px));z-index:9;display:none;
-  align-items:center;gap:10px;height:54px;padding:0 20px 0 16px;border:0;border-radius:3em;cursor:pointer;
-  background:#ffbd75;color:#201b34;font:italic 800 20px/1 "Barlow Condensed",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;
-  box-shadow:0 0 0 2px #201b34,0 3px 0 2px #ef6161,0 6px 18px rgba(16,12,36,.5);touch-action:none;user-select:none;-webkit-user-select:none;
-  -webkit-tap-highlight-color:transparent;transition:background .1s,transform .08s}
-#sv-web.on{display:flex}
-#sv-web svg{width:26px;height:26px;flex:none}
-#sv-web kbd{font:700 12px/1 system-ui,sans-serif;letter-spacing:0;padding:4px 6px;border-radius:4px;background:#201b34;color:#ffedcf}
-#sv-web:hover{background:#ffce94}
-#sv-web.down,#sv-web:active{background:#ff9f74;transform:translateY(2px)}
-#sv-web.hooked{background:#9ff0e0}
-@media (pointer:coarse){#sv-web{display:none!important}}
+/* Pastilles des deux mains : celle de gauche s'allume quand la toile gauche part / tient, idem à droite */
+#sv-cross .pip{fill:#fff6e6;opacity:.28;stroke:none;transition:opacity .1s,fill .1s}
+#sv-cross.l-on .pl,#sv-cross.r-on .pr{fill:#9ff0e0;opacity:1}
+#sv-cross.fire .tick{opacity:.9}
+
+/* Boutons tactiles TOILE G / TOILE D (maintenus) : visibles seulement sur écran tactile pendant le jeu */
+.sv-wb{position:fixed;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  width:88px;height:88px;padding:0;border:0;border-radius:50%;cursor:pointer;color:#201b34;background:#ffbd75;
+  box-shadow:0 0 0 2px #201b34,0 3px 0 2px #ef6161,0 6px 16px rgba(16,12,36,.5);touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;transition:background .08s,transform .06s}
+.sv-wb.on{display:flex}
+.sv-wb b{font-size:28px;line-height:1;font-weight:400}
+.sv-wb small{font:italic 800 12px/1 "Barlow Condensed",system-ui,sans-serif;letter-spacing:.05em;text-transform:uppercase}
+.sv-wb.down{background:#9ff0e0;transform:scale(.93)}
+/* Grille des boutons tactiles : mêmes marges que les boutons natifs du jeu (saut / plongeon), sans chevauchement.
+   [TIR][TYPE]  au-dessus ; [TOILE G][TOILE D] au centre du pouce ; [plongeon][FRAPPE] dessous ; le saut natif reste au-dessus de TOILE D. */
+:root{--svx:calc(env(safe-area-inset-right,0px) + clamp(18px,5vw,60px));--svy:calc(env(safe-area-inset-bottom,0px) + clamp(20px,6vh,64px))}
+.sv-wb.R{right:calc(var(--svx) + 14px);bottom:calc(var(--svy) + 76px)}
+.sv-wb.L{right:calc(var(--svx) + 112px);bottom:calc(var(--svy) + 76px)}
+/* Le bouton « grip » du jeu d'origine ne sert plus : on le sort de l'écran (le jeu garde pourtant l'élément) */
+.ink-controls [data-hold=grip]{right:-240px!important;bottom:-240px!important;width:8px!important;height:8px!important;opacity:0!important;pointer-events:none!important}
+@media (pointer:fine){.sv-wb{display:none!important}}

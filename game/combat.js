@@ -1,4 +1,4 @@
-// Combat du joueur : vie, energie, corps-a-corps en enchainement, tirs de toile (4 types), degats recus,
+// Combat du joueur : vie, energie, corps-a-corps en enchainement (touche E), tirs de toile (4 types), degats recus,
 // defaite et respawn, bonus des ameliorations, pose d'attaque appliquee au squelette.
 import { sv, clamp, lerp, rand, TAU, angDiff, emit, on } from './util.js';
 import * as fx from './fx.js';
@@ -36,10 +36,8 @@ let T, bonesOf = null, held = { x: false, g: false }, atk = null, comboIdx = 0, 
 export function init() {
   T = sv().T; tmpInit(); const s = stats(); P.hp = s.maxHp; P.en = s.maxEn;
   En.setPlayerAPI({ hurt });
-  sv().beforeRender = poseAttack;
+  sv().beforeRender = () => { for (const f of poseHooks) f(); poseAttack(); };
   addEventListener('keydown', onKey, true); addEventListener('keyup', onKeyUp, true);
-  addEventListener('mousedown', onMouse, true); addEventListener('mouseup', e => { if (e.button === 2) held.x = false; }, true);
-  addEventListener('contextmenu', e => { if (document.pointerLockElement || e.target?.id === 'scene') e.preventDefault(); }, true);
   addEventListener('blur', () => { held.x = held.g = false; });
 }
 const typing = e => e.isComposing || e.target?.isContentEditable || e.target?.matches?.('textarea,input,select');
@@ -50,17 +48,12 @@ function onKey(e) {
   if (typing(e) || e.metaKey || e.altKey || e.ctrlKey) return;
   if (blocked()) return;
   const c = e.code;
-  if (c === 'KeyX') { held.x = true; if (!e.repeat) punch(); e.preventDefault(); }
+  if (c === 'KeyE') { held.x = true; if (!e.repeat) punch(); e.preventDefault(); }
   else if (c === 'KeyG') { held.g = true; if (!e.repeat) shootWeb(); e.preventDefault(); }
   else if (c === 'KeyB') { if (!e.repeat) cycleWeb(1); e.preventDefault(); }
   else if (/^Digit[1-4]$/.test(c)) { setWeb(WEB_ORDER[+c.slice(5) - 1]); e.preventDefault(); }
 }
-function onKeyUp(e) { if (e.code === 'KeyX') held.x = false; if (e.code === 'KeyG') held.g = false; }
-function onMouse(e) {
-  if (e.button !== 2 || blocked()) return;
-  if (!document.pointerLockElement && e.target?.id !== 'scene') return;
-  held.x = true; punch(); e.preventDefault();
-}
+function onKeyUp(e) { if (e.code === 'KeyE') held.x = false; if (e.code === 'KeyG') held.g = false; }
 export const hold = (k, v) => { held[k] = v; };
 
 export function setWeb(id) {
@@ -85,10 +78,15 @@ function faceDir() { const y = sv().ctl.yaw; return { x: Math.sin(y), z: Math.co
 function camDirXZ() { const { d } = aimRay(); const l = Math.hypot(d.x, d.z) || 1; return { x: d.x / l, z: d.z / l }; }
 
 // ---------- corps-a-corps ----------
+// Touche E : appui = un coup, appui maintenu (ou appuis repetes) = enchainement automatique.
+// Chaque coup se tourne vers l'ennemi le plus proche (n'importe quelle direction a courte portee).
 const COMBO = [
-  { dur: 0.30, hit: 0.11, dmg: 12, knock: 2.5, range: 4.4, name: 'jab' },
-  { dur: 0.30, hit: 0.11, dmg: 13, knock: 2.5, range: 4.6, name: 'cross' },
-  { dur: 0.46, hit: 0.20, dmg: 22, knock: 15, range: 5.0, name: 'kick', aoe: 3.0 },
+  { name: 'jab',      dur: 0.24, hit: 0.09, dmg: 13, knock: 2.2,  range: 4.4, stag: 0.20, col: 0xcfe9ff, slash: -0.3 },
+  { name: 'cross',    dur: 0.26, hit: 0.10, dmg: 14, knock: 2.6,  range: 4.6, stag: 0.22, col: 0xcfe9ff, slash: 0.5 },
+  { name: 'hook',     dur: 0.30, hit: 0.12, dmg: 15, knock: 4.0,  range: 4.3, stag: 0.30, col: 0xdff3ff, slash: -0.9, aoe: 1.7 },
+  { name: 'knee',     dur: 0.30, hit: 0.11, dmg: 14, knock: 3.0,  range: 3.9, stag: 0.32, col: 0xffe9c0, slash: 0.9 },
+  { name: 'kick',     dur: 0.40, hit: 0.16, dmg: 22, knock: 13,   range: 5.0, stag: 0.55, col: 0xffd9a0, slash: 0.25, aoe: 3.0, free: true },
+  { name: 'uppercut', dur: 0.48, hit: 0.19, dmg: 28, knock: 17,   range: 4.6, stag: 0.75, col: 0xffc070, slash: 1.2, aoe: 2.4, free: true, finisher: true },
 ];
 export function punch() {
   if (P.defeated || !P.ok) return;
@@ -98,38 +96,43 @@ export function punch() {
 function startAttack() {
   const { ctl } = sv();
   if (comboT <= 0) comboIdx = 0;
-  const c = COMBO[comboIdx % 3];
+  const idx = comboIdx % COMBO.length, c = COMBO[idx];
   const p = ctl.position, cam = camDirXZ(), fd = faceDir();
-  let tgt = En.nearestInCone(p.x, p.y + 0.9, p.z, cam.x, cam.z, c.range + 1, 0.2) || En.nearestInCone(p.x, p.y + 0.9, p.z, fd.x, fd.z, c.range + 1, 0.0);
+  const reach = c.range + 1;
+  let tgt = En.nearestInCone(p.x, p.y + 0.9, p.z, cam.x, cam.z, reach, 0.2)
+         || En.nearestInCone(p.x, p.y + 0.9, p.z, fd.x, fd.z, reach, 0.0)
+         || En.nearestInCone(p.x, p.y + 0.9, p.z, fd.x, fd.z, 5.2, -1);   // ennemi tout proche, meme dans le dos
   let extra = null;
   if (!tgt) for (const x of extraTargets) { const q = x.pos(); if (Math.hypot(q.x - p.x, q.z - p.z) < c.range + x.r && Math.abs(q.y - p.y) < 6) extra = x; }
   let dir = cam;
   if (tgt) { const dx = tgt.x - p.x, dz = tgt.z - p.z, l = Math.hypot(dx, dz) || 1; dir = { x: dx / l, z: dz / l }; }
   else if (extra) { const q = extra.pos(), dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1; dir = { x: dx / l, z: dz / l }; }
-  atk = { c, t: 0, did: false, tgt, extra, dir, i: comboIdx % 3 };
-  queued = false; comboT = 0.75;
+  atk = { c, t: 0, did: false, tgt, extra, dir, i: idx };
+  queued = false; comboT = 0.8;
   try { ctl.yaw = Math.atan2(dir.x, dir.z); } catch {}
   const grounded = ctl.action.mode === 'ground' || ctl.action.mode === 'run';
   const dist = tgt ? Math.hypot(tgt.x - p.x, tgt.z - p.z) : 99;
-  // elan vers la cible
-  if (tgt && dist > 1.6) { const k = clamp((dist - 1.4) * 4.5, 0, 11); ctl.velocity.x += dir.x * k * (grounded ? 1 : 0.6); ctl.velocity.z += dir.z * k * (grounded ? 1 : 0.6); }
+  // elan vers la cible (plus fort sur le dernier coup)
+  const lunge = c.finisher ? 1.35 : 1;
+  if (tgt && dist > 1.6) { const k = clamp((dist - 1.4) * 4.5, 0, 11) * lunge; ctl.velocity.x += dir.x * k * (grounded ? 1 : 0.6); ctl.velocity.z += dir.z * k * (grounded ? 1 : 0.6); }
   else if (!tgt && grounded) { ctl.velocity.x += dir.x * 2.5; ctl.velocity.z += dir.z * 2.5; }
   sfx('whoosh');
   comboIdx++;
 }
 function strike() {
   const { ctl } = sv(), a = atk, c = a.c, p = ctl.position, st = stats();
-  const origin = new T.V3(p.x + a.dir.x * 0.9, p.y + 1.15, p.z + a.dir.z * 0.9);
-  fx.slash(origin, Math.atan2(a.dir.x, a.dir.z), a.i === 2 ? 0xffd9a0 : 0xcfe9ff, a.i === 1 ? 0.5 : -0.3, 1.9, 0.2);
+  const origin = new T.V3(p.x + a.dir.x * 0.9, p.y + (c.name === 'kick' || c.name === 'knee' ? 0.95 : 1.15), p.z + a.dir.z * 0.9);
+  fx.slash(origin, Math.atan2(a.dir.x, a.dir.z), c.col, c.slash, c.finisher ? 2.5 : 1.9, c.finisher ? 0.28 : 0.2);
   let hits = 0;
+  const big = !!c.free;
   const hitOne = (e, mult) => {
     const frozen = e.web > 0 || e.stun > 0;
     const dmg = c.dmg * st.dmg * mult * (frozen ? 1.5 : 1);
     const dx = e.x - p.x, dz = e.z - p.z, l = Math.hypot(dx, dz) || 1;
-    En.hurt(e, dmg, { knock: c.knock * (e.type === 'brute' ? 0.45 : 1), dir: { x: dx / l, z: dz / l }, stag: a.i === 2 ? 0.55 : 0.22 });
-    if (e.web > 0 && a.i === 2) e.web = 0;     // un coup de pied libere l'ennemi englue mais l'envoie valser
-    fx.spark(new T.V3(e.x, e.y + 1.2 * e.t.scale, e.z), a.i === 2 ? 0xffb060 : 0xfff0c0, a.i === 2 ? 12 : 7, 8, 0.4, 0.13);
-    fx.flash(new T.V3(e.x, e.y + 1.2 * e.t.scale, e.z), 0xffffff, a.i === 2 ? 1.4 : 0.9, 0.14);
+    En.hurt(e, dmg, { knock: c.knock * (e.type === 'brute' ? 0.45 : 1), dir: { x: dx / l, z: dz / l }, stag: c.stag });
+    if (e.web > 0 && c.free) e.web = 0;     // un coup de pied / uppercut libere l'ennemi englue mais l'envoie valser
+    fx.spark(new T.V3(e.x, e.y + 1.2 * e.t.scale, e.z), big ? 0xffb060 : 0xfff0c0, big ? 12 : 7, 8, 0.4, 0.13);
+    fx.flash(new T.V3(e.x, e.y + 1.2 * e.t.scale, e.z), 0xffffff, big ? 1.4 : 0.9, 0.14);
     hits++;
   };
   const reach = c.range + 0.8;
@@ -140,7 +143,10 @@ function strike() {
   }
   if (c.aoe) En.inRadius(p.x + a.dir.x * 1.5, p.y + 1, p.z + a.dir.z * 1.5, c.aoe, e => { if (e !== a.tgt) hitOne(e, 0.55); });
   if (a.extra || !hits) for (const x of extraTargets) { const q = x.pos(); if (Math.hypot(q.x - p.x, q.z - p.z) < c.range + x.r && Math.abs(q.y - p.y) < 6) { x.hit('melee', c.dmg * st.dmg, 'melee'); hits++; fx.spark(q, 0xffe0a0, 8, 7, 0.35, 0.13); } }
-  if (hits) { sfx('punch', a.i); navigator.vibrate?.(a.i === 2 ? 28 : 12); P.shotCd = Math.max(P.shotCd, 0.05); }
+  if (hits) {
+    sfx('punch', Math.min(a.i, 3)); navigator.vibrate?.(big ? 28 : 12); P.shotCd = Math.max(P.shotCd, 0.05);
+    if (c.finisher) fx.ring(new T.V3(p.x + a.dir.x * 1.4, p.y + 0.2, p.z + a.dir.z * 1.4), 0xffc070, 3.2, 0.3, 0.3);
+  }
 }
 
 // ---------- tirs de toile ----------
@@ -310,29 +316,69 @@ function twist(bone, ang) {
   bone.updateMatrixWorld(true);
 }
 const ease = f => f < 0.35 ? (f / 0.35) ** 0.6 : f < 0.6 ? 1 : 1 - ((f - 0.6) / 0.4) ** 1.5;
+const smoothstep = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+// Orientation des os : le squelette a ses os « _l » du cote GAUCHE du personnage (verifie sur le modele).
+const dirv = (d, fw, up, lf) => new T.V3(d.x * fw + d.z * lf, up, d.z * fw - d.x * lf).normalize();   // lf > 0 : vers la gauche
 function poseAttack() {
   if (!atk || P.defeated || !findAvatar()) return;
-  const f = clamp(atk.t / atk.c.dur, 0, 1), w = ease(f), b = bones, d = atk.dir;
-  const F = new T.V3(d.x, 0.08, d.z).normalize();
-  if (atk.i === 0 || atk.i === 1) {
-    const r = atk.i === 0, tw = (r ? 1 : -1) * 0.55 * w;
-    twist(b.spine_02, tw * 0.6); twist(b.spine_03, tw * 0.5);
-    const up = r ? 'upperarm_r' : 'upperarm_l', lo = r ? 'lowerarm_r' : 'lowerarm_l', ha = r ? 'hand_r' : 'hand_l';
-    aim(b[up], b[lo], F, w); aim(b[lo], b[ha], F, w);
-    const gu = r ? 'upperarm_l' : 'upperarm_r', gl = r ? 'lowerarm_l' : 'lowerarm_r', gh = r ? 'hand_l' : 'hand_r';
-    const guard = new T.V3(d.x * 0.5, -0.25, d.z * 0.5).normalize(); aim(b[gu], b[gl], guard, w * 0.7);
-    const gl2 = new T.V3(d.x * 0.35, 0.85, d.z * 0.35).normalize(); aim(b[gl], b[gh], gl2, w * 0.7);
-  } else {
-    twist(b.spine_02, -0.35 * w);
-    const K = new T.V3(d.x, 0.22, d.z).normalize();
-    aim(b.upperleg_r, b.lowerleg_r, K, w); aim(b.lowerleg_r, b.foot_r, K, w);
-    aim(b.upperarm_l, b.lowerarm_l, new T.V3(-d.z * 0.8, 0.1, d.x * 0.8).normalize(), w * 0.6);
-    aim(b.upperarm_r, b.lowerarm_r, new T.V3(d.z * 0.8, 0.1, -d.x * 0.8).normalize(), w * 0.6);
+  const c = atk.c, f = clamp(atk.t / c.dur, 0, 1), w = ease(f), b = bones, d = atk.dir;
+  const arm = (side, upDir, loDir, k = w) => {
+    const L = side === 'l';
+    aim(b[L ? 'upperarm_l' : 'upperarm_r'], b[L ? 'lowerarm_l' : 'lowerarm_r'], upDir, k);
+    aim(b[L ? 'lowerarm_l' : 'lowerarm_r'], b[L ? 'hand_l' : 'hand_r'], loDir || upDir, k);
+  };
+  const leg = (side, thigh, shin, foot, k = w) => {
+    const L = side === 'l';
+    aim(b[L ? 'upperleg_l' : 'upperleg_r'], b[L ? 'lowerleg_l' : 'lowerleg_r'], thigh, k);
+    aim(b[L ? 'lowerleg_l' : 'lowerleg_r'], b[L ? 'foot_l' : 'foot_r'], shin || thigh, k);
+  };
+  switch (c.name) {
+    case 'jab': case 'cross': {
+      const r = c.name === 'jab', tw = (r ? 1 : -1) * 0.55 * w;
+      twist(b.spine_02, tw * 0.6); twist(b.spine_03, tw * 0.5);
+      const F = dirv(d, 1, 0.08, 0);
+      arm(r ? 'r' : 'l', F, F);
+      arm(r ? 'l' : 'r', dirv(d, 0.5, -0.25, 0), dirv(d, 0.35, 0.85, 0), w * 0.7);   // garde
+      break;
+    }
+    case 'hook': {                       // crochet : le coude part sur le cote, l'avant-bras balaie vers l'interieur
+      const s = smoothstep(f / 0.45);
+      twist(b.spine_02, 0.55 * w * (0.4 + 0.6 * s)); twist(b.spine_03, 0.5 * w);
+      arm('r', dirv(d, 0.55 + 0.25 * s, 0.05, -0.85 + 0.55 * s), dirv(d, 0.55, 0.12, -0.25 + 1.0 * s));
+      arm('l', dirv(d, 0.5, -0.25, 0), dirv(d, 0.35, 0.85, 0), w * 0.7);
+      break;
+    }
+    case 'knee': {                       // genou releve, les mains agrippent l'adversaire
+      leg('r', dirv(d, 0.5, 0.9, -0.08), dirv(d, 0.05, -1, -0.05));
+      arm('l', dirv(d, 0.75, -0.05, 0.3), dirv(d, 0.9, 0.15, 0.1), w * 0.8);
+      arm('r', dirv(d, 0.75, -0.05, -0.3), dirv(d, 0.9, 0.15, -0.1), w * 0.8);
+      twist(b.spine_02, -0.12 * w);
+      break;
+    }
+    case 'kick': {                       // coup de pied tournant : jambe gauche, bras ecartes
+      twist(b.spine_02, 0.5 * w); twist(b.spine_03, 0.25 * w);
+      const K = dirv(d, 1, 0.32, -0.15);
+      leg('l', K, K);
+      arm('l', dirv(d, -0.1, 0.12, 0.95), dirv(d, -0.2, 0.1, 0.95), w * 0.65);
+      arm('r', dirv(d, 0.2, 0.1, -0.95), dirv(d, 0.3, 0.1, -0.95), w * 0.65);
+      break;
+    }
+    case 'uppercut': {                   // uppercut : le poing part du bas et monte
+      const s = smoothstep(f / 0.5);
+      twist(b.spine_02, -0.5 * w); twist(b.spine_03, -0.35 * w);
+      arm('l', dirv(d, 0.55, -0.55 + 1.55 * s, 0.12), dirv(d, 0.25, -0.1 + 1.1 * s, 0.1));
+      arm('r', dirv(d, 0.5, -0.2, -0.2), dirv(d, 0.35, 0.85, 0), w * 0.65);
+      break;
+    }
   }
 }
+// Poses partagees (toiles des deux mains, voir game/webs.js) : appliquees avant la pose d'attaque, qui garde la priorite.
+const poseHooks = [];
+export const addPose = fn => { poseHooks.push(fn); };
+export function rig() { return findAvatar() && bones ? { bones, aim, twist } : null; }
 
 export const attacking = () => !!atk;
 export function dispose() {
   removeEventListener('keydown', onKey, true); removeEventListener('keyup', onKeyUp, true);
-  removeEventListener('mousedown', onMouse, true); sv().beforeRender = null;
+  sv().beforeRender = null;
 }

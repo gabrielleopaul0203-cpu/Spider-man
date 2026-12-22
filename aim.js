@@ -1,11 +1,13 @@
-// SPIDERMAN : curseur de visée central, bouton de toile, visée exacte.
+// SPIDERMAN : curseur de visée central et sonde de visée exacte (ce que le curseur désigne, accrochable ou non).
+// Les toiles clic gauche / clic droit sont gérées par game/webs.js ; ici on ne fait que viser et afficher.
 // S'appuie sur les points d'accroche exposés par le jeu dans window.__sv (voir tools/patch_game.py).
 const sv = window.__sv || (window.__sv = {});
 
 const RAY = 140;          // portée du rayon de visée depuis la caméra (m)
 const REACH = 110;        // portée maximale de la toile depuis la main (m)
 const MIN_REACH = 4;      // en dessous, le jeu refuse l'accroche
-const MIN_RISE = 1.0;     // le point doit être au moins 1 m au-dessus de la main
+const MIN_RISE = 1.0;     // le point doit être au moins 1 m au-dessus de la main (en l'air)
+const MIN_RISE_GROUND = 6; // depuis le sol le départ est un saut : il faut une prise bien plus haute
 const HAND = 1.28;        // hauteur de la main au-dessus des pieds (m)
 const nearby = [];
 
@@ -47,7 +49,8 @@ export function probeRay(r) {
   const P = { x: r.o.x + r.d.x * t, y: r.o.y + r.d.y * t, z: r.o.z + r.d.z * t };
   const hand = { x: pos.x, y: pos.y + HAND, z: pos.z };
   const dist = Math.hypot(P.x - hand.x, P.y - hand.y, P.z - hand.z);
-  const ok = dist >= MIN_REACH && dist <= REACH && P.y - hand.y >= MIN_RISE
+  const mode = ctl.action?.mode, rise = mode === "ground" || mode === "land" ? MIN_RISE_GROUND : MIN_RISE;
+  const ok = dist >= MIN_REACH && dist <= REACH && P.y - hand.y >= rise
     && gripAt(geo, P) && !geo.occluded(hand, P);
   return { state: ok ? "ok" : "solid", point: P, dist };
 }
@@ -63,8 +66,7 @@ sv.target = () => {
   return r.state === "ok" ? r.point : null;
 };
 
-/* ---------- Interface : curseur et bouton ---------- */
-const NS = "http://www.w3.org/2000/svg";
+/* ---------- Interface : curseur (deux pastilles = les deux mains) ---------- */
 const cross = document.createElement("div");
 cross.id = "sv-cross";
 cross.setAttribute("aria-hidden", "true");
@@ -74,54 +76,10 @@ cross.innerHTML = `<svg viewBox="-28 -28 56 56">
     <path class="tick" d="M-16 -16l-5 -5M16 -16l5 -5M-16 16l-5 5M16 16l5 5"/>
   </g>
   <circle class="dot" r="1.9"/>
+  <circle class="pip pl" cx="-15" cy="0" r="2.1"/>
+  <circle class="pip pr" cx="15" cy="0" r="2.1"/>
 </svg>`;
-
-const btn = document.createElement("button");
-btn.id = "sv-web";
-btn.type = "button";
-btn.setAttribute("aria-label", "Toile");
-btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d="M12 12L12 2M12 12l8.5-5M12 12l8.5 5M12 12L12 22M12 12l-8.5 5M12 12L3.5 7"/>
-  <path d="M12 6.6l4.7 2.7v5.4L12 17.4l-4.7-2.7V9.3z"/>
-</svg><span>Toile</span><kbd>E</kbd>`;
-document.body.append(cross, btn);
-
-/* ---------- Envoi de la toile : on réutilise l'entrée « grip » du jeu (touche E) ---------- */
-let held = 0;   // nombre de sources qui tiennent la toile (bouton, clic)
-function key(type) {
-  window.dispatchEvent(new KeyboardEvent(type, { code: "KeyE", key: "e", bubbles: true, cancelable: true }));
-}
-function hold(on) {
-  const before = held > 0;
-  held = Math.max(0, held + (on ? 1 : -1));
-  if (!before && held > 0) key("keydown");
-  else if (before && held === 0) key("keyup");
-  btn.classList.toggle("down", held > 0);
-  cross.classList.toggle("fire", held > 0);
-}
-
-// Bouton à l'écran (souris libre ou tactile).
-let btnDown = false;
-btn.addEventListener("pointerdown", (e) => {
-  if (e.button > 0) return;
-  e.preventDefault();
-  try { btn.setPointerCapture(e.pointerId); } catch {}
-  if (!btnDown) { btnDown = true; hold(true); }
-});
-const btnUp = () => { if (btnDown) { btnDown = false; hold(false); } };
-for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(t, btnUp);
-btn.addEventListener("contextmenu", (e) => e.preventDefault());
-
-// Clic gauche quand la souris est capturée par le jeu (le bouton n'est alors plus cliquable).
-let mouseDown = false;
-addEventListener("mousedown", (e) => {
-  if (e.button !== 0 || !document.pointerLockElement || mouseDown) return;
-  mouseDown = true; hold(true);
-}, true);
-const mouseUp = () => { if (mouseDown) { mouseDown = false; hold(false); } };
-addEventListener("mouseup", mouseUp, true);
-addEventListener("blur", () => { mouseUp(); btnUp(); });
-document.addEventListener("pointerlockchange", mouseUp);
+document.body.append(cross);
 
 /* ---------- Boucle d'affichage ---------- */
 const hubEl = () => document.getElementById("hub");
@@ -137,12 +95,10 @@ let lastState = "";
 function frame() {
   const on = playing();
   cross.classList.toggle("on", on);
-  btn.classList.toggle("on", on);
   if (on) {
     let state = "none";
     try { state = probe().state; } catch { state = "none"; }
     if (state !== lastState) { cross.dataset.state = state; lastState = state; }
-    btn.classList.toggle("hooked", !!sv.ctl.action?.anchor);
   }
   requestAnimationFrame(frame);
 }

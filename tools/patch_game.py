@@ -35,24 +35,21 @@ swap(
     "reset:E,attach:S,swing:D,",
 )
 
-# 3. Quand la toile est tenue : visee exacte au curseur central (sinon, ancien choix automatique).
+# 3. Plus d'accroche automatique : les toiles gauche/droite sont envoyees par game/webs.js (clic gauche / clic droit).
 swap(
     "web-aim-call",
     'Le&&!p.anchor&&(k.set(c.x,0,c.z).normalize(),be>.05||xi(c)<3?k.copy(S):k.lerp(S,.28).normalize(),'
     'b.attach(ge,k,Ke,Ee.run)&&(nt("swing"),A.restore()))',
-    'Le&&!p.anchor&&(window.__sv?.exact?(()=>{const __T=window.__sv.target?.();if(!__T)return;'
-    'const __P=new Q(__T.x,__T.y,__T.z);k.set(__P.x-a.x,0,__P.z-a.z);'
-    'k.lengthSq()<1e-6?k.copy(S):k.normalize();b.exact(__P,k)&&(nt("swing"),A.restore())})():'
-    '(k.set(c.x,0,c.z).normalize(),be>.05||xi(c)<3?k.copy(S):k.lerp(S,.28).normalize(),'
-    'b.attach(ge,k,Ke,Ee.run)&&(nt("swing"),A.restore())))',
+    '0',
 )
 
-# 4. Texte d'aide : la toile part vers le curseur central.
+# 4. Texte d'aide : clic gauche / clic droit = toiles, E = coups (plus de RT).
 swap(
     "help-text",
     '<span>${go("E")} Hold to swing</span>',
-    '<span>${go("E")} Hold: web to crosshair</span>',
+    '<span>${go("LMB")} Left web</span><span>${go("RMB")} Right web</span><span>${go("E")} Punch</span>',
 )
+swap("help-gamepad", '<span>${go("RT")} Hold to swing</span>', '')
 
 # 5. Garde-robe accessible depuis le menu SPIDERMAN (choix du skin).
 swap(
@@ -120,6 +117,62 @@ swap(
     "this.render=function(ae,Ie){if(Ie!==void 0&&Ie.isCamera!==!0){",
     "this.render=function(ae,Ie){ae.isScene&&Ie===window.__sv?.camera&&ae.matrixWorldAutoUpdate===!0&&(window.__sv.scene=ae,window.__sv.beforeRender&&window.__sv.beforeRender(ae,Ie));"
     "if(Ie!==void 0&&Ie.isCamera!==!0){",
+)
+
+
+# 11. Deux mains : E ne sert plus de toile, les entrees « grip » viennent de game/webs.js.
+swap("no-key-e", 'ed={KeyE:"grip",', 'ed={')
+swap(
+    "input-override",
+    'grip:L,gripDown:L&&!I,gripUp:!L&&I,dive:N&&!(L&&l),whip:f.whip,aim:f.aiming}',
+    'grip:L,gripDown:L&&!I,gripUp:!L&&I,dive:N&&!(L&&l),whip:f.whip,aim:f.aiming,'
+    '...(window.__sv?.webs?.input?.({jumpDown:r.value&&!k,dive:N&&!(L&&l)})||{})}',
+)
+# Plus d'elan de coin, de zip en double saut ni d'escalade de ferronnerie : tout passe par les deux toiles.
+swap("no-corner-swing", "const oe=Re&&!ne&&", "const oe=!1&&Re&&!ne&&")
+swap("no-air-zip", "A.ready()){se=0,M.clear()", "!1&&A.ready()){se=0,M.clear()")
+swap(
+    "no-ironwork",
+    "M=_k(e,r,a,c,p,b),",
+    "M=((__m)=>(__m.enter=()=>!1,__m.approach=()=>!1,__m.guide=()=>!1,__m))(_k(e,r,a,c,p,b)),",
+)
+# Expose le moteur de balancement (toile, action, position, vitesse) + crochets avant/apres chaque pas.
+swap(
+    "expose-engine",
+    "}return pt(),m}",
+    "}return(window.__sv||(window.__sv={})).eng={web:b,act:p,pos:a,vel:c,mode:nt,moves:A,wall:T,support:()=>C,geo:e,ctl:m},pt(),m}",
+)
+swap(
+    "step-pre",
+    "function wt(ge,Ee,Re={},Ke=0,et=0){if(Ee>0){",
+    "function wt(ge,Ee,Re={},Ke=0,et=0){if(Ee>0){window.__sv?.webs?.pre?.(Ee,Re);",
+)
+swap(
+    "step-post",
+    "p.drop=B-a.y,w?.observe()}}function kt(",
+    "p.drop=B-a.y,w?.observe(),window.__sv?.webs?.post?.(Ee,Re)}}function kt(",
+)
+# Les deux fils de toile (main gauche = 0, main droite = 1) partent de leur propre point d'accroche.
+swap(
+    "strand-render",
+    "const g=f.hand===(d?-1:1)?f.anchor:null;s[d].step(a,c,h.wrists[d],g,f,l.yaw??0,i.u,h.pace?.peak??0)",
+    "const W=window.__sv?.webs,g=W?.strand?W.strand(d,f):f.hand===(d?-1:1)?f.anchor:null;"
+    "s[d].step(a,c,W?.wrist?W.wrist(d,h.wrists[d]):h.wrists[d],g,f,l.yaw??0,i.u,h.pace?.peak??0)",
+)
+# Minicarte du jeu : crochet pour dessiner les autres joueurs du salon.
+swap(
+    "minimap-hook",
+    "const z=6*l;a.beginPath(),a.moveTo(x,x-z*1.3)",
+    "window.__sv?.mapMarks?.(a,k,I,x,S,R,l);const z=6*l;a.beginPath(),a.moveTo(x,x-z*1.3)",
+)
+
+# La minicarte d'origine fait partie de l'interface de course : elle n'est affichee qu'en course (ready/run) ou en
+# mode "roam". Dans un salon multijoueur on veut pouvoir retrouver ses amis a tout moment : crochet mapWanted().
+# (Hors course l'etat est "idle" : la carte n'affiche alors que la ville, le joueur et les amis, aucun repere de course.)
+swap(
+    "minimap-show",
+    'const V=z==="ready"||z==="run"||I.roaming;',
+    'const V=z==="ready"||z==="run"||I.roaming||!!window.__sv?.mapWanted?.();',
 )
 
 open(dst, "w", encoding="utf-8").write(s)

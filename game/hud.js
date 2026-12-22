@@ -2,7 +2,7 @@
 // retour visuel des degats, defaite, resultats, messages.
 import { sv, el, on, clamp, toScreen } from './util.js';
 import * as Cb from './combat.js';
-import { state } from './save.js';
+import { state, flags } from './save.js';
 import { sfx } from './sfx.js';
 
 let root, ui = {}, pins = [], toastT = 0, lastCoins = -1, cache = {};
@@ -29,7 +29,7 @@ export function init(handlers) {
   ui.web = el('button', { class: 'sv-webchip', type: 'button', title: 'Changer de toile (1-4 / B)' }, ui.webDot, el('div', {}, ui.webName, ui.webCost),
     el('kbd', { text: touch ? '⟳' : '1-4' }));
   ui.web.addEventListener('click', e => { e.stopPropagation(); Cb.cycleWeb(1); });
-  ui.hint = el('div', { class: 'sv-hint', html: '' }); ui.hint.innerHTML = '<kbd>X</kbd>/clic droit frapper · <kbd>G</kbd> tirer · <kbd>E</kbd>/clic gauche balancer · <kbd>K</kbd> autre mission';
+  ui.hint = el('div', { class: 'sv-hint', html: '' }); ui.hint.innerHTML = '<kbd>Clic G</kbd> toile gauche · <kbd>Clic D</kbd> toile droite · <kbd>E</kbd> frapper (maintenu = enchaînement) · <kbd>G</kbd> tirer · <kbd>Espace</kbd> sauter · <kbd>K</kbd> autre mission';
   // tactile
   ui.touch = el('div', { class: 'sv-touch' });
   const btn = (cls, label, sub, down, up) => {
@@ -41,7 +41,7 @@ export function init(handlers) {
   };
   ui.tPunch = btn('punch', '👊', 'FRAPPE', () => { Cb.hold('x', true); Cb.punch(); }, () => Cb.hold('x', false));
   ui.tShoot = btn('shoot', '🕸', 'TIR', () => { Cb.hold('g', true); Cb.shootWeb(); }, () => Cb.hold('g', false));
-  ui.tType = btn('type', '⟳', 'TOILE', () => Cb.cycleWeb(1));
+  ui.tType = btn('type', '⟳', 'TYPE', () => Cb.cycleWeb(1));
   ui.touch.append(ui.tPunch, ui.tShoot, ui.tType);
   ui.vig = el('div', { id: 'sv-vig' });
   ui.def = el('div', { id: 'sv-defeat' }, el('b', { text: 'K.O.' }), el('span', { text: 'Tu reviens dans un instant…' }));
@@ -101,11 +101,11 @@ export function update(dt, info, playing) {
   const W = Cb.WEBS[S.web] || Cb.WEBS.normal; ui.web.classList.toggle('poor', P.en < W.cost);
   // carte de mission
   const m = info, card = ui.mission;
-  card.style.display = m && S.missionsOn ? 'block' : 'none';
+  card.style.display = m && (S.missionsOn || flags.story) ? 'block' : 'none';
   if (m) {
     card.classList.toggle('offer', m.kind === 'offer'); card.style.setProperty('--c', m.css);
-    set('ic', ui.mIcon, 'textContent', m.icon); set('tt', ui.mTitle, 'textContent', m.title); set('st', ui.mStars, 'textContent', stars(m.tier));
-    set('rw', ui.mReward, 'textContent', '+' + m.reward + ' ◎');
+    set('ic', ui.mIcon, 'textContent', m.icon); set('tt', ui.mTitle, 'textContent', m.title); set('st', ui.mStars, 'textContent', m.story ? '' : stars(m.tier));
+    set('rw', ui.mReward, 'textContent', m.reward ? '+' + m.reward + ' ◎' : '');
     if (m.kind === 'offer') {
       set('ln', ui.mLine, 'textContent', 'Va au marqueur · ' + Math.round(m.dist) + ' m'); set('br', ui.mBrief, 'textContent', m.brief);
       ui.mProg.parentNode.style.display = 'none'; ui.mTime.textContent = ''; ui.mCount.textContent = ''; ui.skip.style.display = '';

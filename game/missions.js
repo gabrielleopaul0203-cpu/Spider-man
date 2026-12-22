@@ -5,7 +5,7 @@ import * as fx from './fx.js';
 import * as En from './enemies.js';
 import * as Cb from './combat.js';
 import { sfx } from './sfx.js';
-import { state, commit } from './save.js';
+import { state, commit, flags } from './save.js';
 
 export const DEF = {
   heist:  { name: 'Braquage',          icon: '💰', css: '#ff5a5a', color: 0xff4a4a, brief: 'Des braqueurs attaquent un commerce. Mets-les tous K.O.' },
@@ -69,7 +69,7 @@ function chooseType() {
   return t;
 }
 export function makeOffer(type) {
-  const s = state(); if (!s.missionsOn) { M.offer = null; hideBeams(); return null; }
+  const s = state(); if (!s.missionsOn || flags.story) { M.offer = null; hideBeams(); return null; }
   const p = P3(); type ||= chooseType();
   const inset = { chase: 170, stolen: 120, race: 100 }[type] || 50;
   let spots = findSpots(p.x, p.z, 170, 420, 1, { r: type === 'chase' ? 5 : 6, inset });
@@ -248,7 +248,7 @@ function onKO(e) {
 export function update(dt, p) {
   const s = state(), t = performance.now() / 1000, pos = P3();
   if (M.result) { M.result.t -= dt; if (M.result.t <= 0) M.result = null; }
-  if (!s.missionsOn) { if (M.active) finish('abandon'); M.offer = null; hideBeams(); return; }
+  if (!s.missionsOn || flags.story) { if (M.active) finish('abandon'); M.offer = null; hideBeams(); return; }
   if (!M.active && !M.offer && Cb.isPlaying()) makeOffer();
   // offre : marqueur et declenchement
   if (M.offer && !M.active) {
@@ -363,6 +363,7 @@ export const abandon = () => M.active && finish('abandon');
 export const respawnPoint = () => entry;
 export function resetAll() { if (M.active) cleanup(M.active); M.active = null; M.offer = null; hideBeams(); }
 export function hudInfo() {
+  if (flags.story) return flags.storyInfo ? flags.storyInfo() : null;   // mode histoire : objectif du chapitre
   const m = M.active;
   if (m) return { kind: 'active', title: m.title, icon: m.def.icon, css: m.def.css, line: m.line, prog: m.prog, count: m.count, time: m.timeLeft, timeMax: m.timeMax, tier: m.tier, pins: m.pinList || [], reward: m.reward };
   if (M.offer) { const o = M.offer; return { kind: 'offer', title: o.def.name, icon: o.def.icon, css: o.def.css, tier: o.tier, reward: o.reward, brief: o.def.brief, pins: [{ x: o.x, y: o.y + 4, z: o.z, css: o.def.css, icon: o.def.icon, dist: true }], dist: hz(o, P3()) }; }

@@ -18,7 +18,8 @@ hub.innerHTML = `
   <p class="sub">Balance-toi entre les tours.</p>
   <div class="bar"><i id="hub-bar"></i></div>
   <p class="state" id="hub-state">Chargement du jeu…</p>
-  <button class="play" id="hub-play">Jouer</button>
+  <button class="play" id="hub-play">Jouer · mode libre</button>
+  <button class="story" id="hub-story" type="button">📖 Mode Histoire <small>solo</small></button>
 
   <section>
     <h2>Personnage</h2>
@@ -47,7 +48,10 @@ hub.innerHTML = `
     </div>
     <div id="hub-room-on" hidden>
       <div class="code" id="hub-room-code"></div>
+      <p class="state" id="hub-room-n"></p>
       <ul id="hub-players"></ul>
+      <p class="state">Donne ce code à tes amis. En jeu, leur nom apparaît sur la minicarte et à l'écran, et la touche J te téléporte près d'eux.</p>
+      <p class="state">Un ami n'apparaît pas ? Chacun doit utiliser son propre compte Google, saisir le même code et garder l'onglet du jeu ouvert.</p>
       <button id="hub-leave" class="alt" style="width:100%">Quitter le salon</button>
     </div>
     <p class="msg" id="hub-msg"></p>
@@ -58,9 +62,13 @@ document.body.append(hub, fab);
 // Le jeu écoute le clavier sur la page : on l'isole du menu.
 for (const t of ['keydown', 'keyup', 'keypress']) hub.addEventListener(t, e => e.stopPropagation());
 
-const show = () => { hub.hidden = false; fab.style.display = 'none'; };
+const storyProgress = () => { try { const s = JSON.parse(store.get('swing-hero') || '{}').story; return s && (s.ch > 0 || s.step > 0); } catch { return false; } };
+const paintStory = () => { $('#hub-story', hub).firstChild.textContent = storyProgress() ? '📖 Continuer l\'histoire ' : '📖 Mode Histoire '; };
+const show = () => { hub.hidden = false; fab.style.display = 'none'; paintStory(); };
 const hide = () => { hub.hidden = true; fab.style.display = 'block'; };
-$('#hub-play', hub).onclick = hide;
+$('#hub-play', hub).onclick = () => { hide(); window.dispatchEvent(new CustomEvent('story-exit')); };   // mode libre
+$('#hub-story', hub).onclick = () => { hide(); window.dispatchEvent(new CustomEvent('story-start')); };   // histoire (solo)
+paintStory();
 fab.onclick = show;
 const msg = t => { $('#hub-msg', hub).textContent = t || ''; };
 
@@ -186,41 +194,87 @@ async function init() {
   addEventListener('pagehide', () => { pushSave(); leave(); });
 
   /* --- Salons --- */
-  let room = null, unsub = null, beat = null, tick = null, players = [];
+  // Chaque joueur écrit son état (nom, personnage, costume, position) dans rooms/{code}/players/{uid}.
+  // Le jeu (game/mp.js) reçoit la liste par l'évènement « hub-room » et renvoie la position du joueur par « hub-pos ».
+  let room = null, unsub = null, beat = null, tick = null, players = [], lastPos = 0;
+  const seen = new Map();      // uid -> { sig, t, changed, hint } : fraîcheur mesurée avec NOTRE horloge (pas celle de l'autre appareil)
+  const FRESH_MS = 100000;     // un onglet en arrière-plan n'écrit parfois qu'une fois par minute
   const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const genCode = () => Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
   const suit = () => { try { return JSON.parse(localStorage.getItem('swing-hero') || '{}').suit || 'none'; } catch { return 'none'; } };
   const SUITN = { none: '', classic: 'Classique', miles: 'Rouge & Noir', noir: 'Noir', crimson: 'Écarlate', stealth: 'Fantôme', sunset: 'Aube', neon: 'Néon', gold: 'Doré' };
-  const me = () => ({ name: user.displayName || 'Joueur', photo: user.photoURL || '', skin: currentSkin(), suit: suit(), lastSeen: Date.now() });
+  const posNow = () => { try { return window.__mp?.snapshot?.() || {}; } catch { return {}; } };
+  const pref = code => F.doc(db, 'rooms', code, 'players', user.uid);
+  const me = () => ({ name: user.displayName || 'Joueur', photo: user.photoURL || '', skin: currentSkin(), suit: suit(), lastSeen: Date.now(), ...posNow() });
 
-  function render() {
+  // Présent = on a vu son document changer il y a moins de FRESH_MS (ou il est tout neuf selon son horloge).
+  function present(p, now) {
+    if (user && p.uid === user.uid) return true;
+    const o = seen.get(p.uid);
+    return !!o && (o.changed || o.hint) && now - o.t < FRESH_MS;
+  }
+  function render(list) {
     const ul = $('#hub-players', hub); ul.textContent = '';
-    const fresh = players.filter(p => Date.now() - p.lastSeen < 45000);
-    for (const p of fresh) {
+    const here = list.filter(p => p.present);
+    $('#hub-room-n', hub).textContent = here.length + (here.length > 1 ? ' joueurs en ligne' : ' joueur en ligne');
+    for (const p of here) {
       const li = el('li');
       if (p.photo) li.append(el('img', { src: p.photo, alt: '', referrerPolicy: 'no-referrer' }));
       li.append(el('span', { textContent: p.name }));
       const sk = SKINS[p.skin];
       if (sk) li.append(el('em', { textContent: sk.name + (SUITN[p.suit] ? ' · ' + SUITN[p.suit] : ''), title: 'Personnage et costume choisis' }));
       if (p.uid === user.uid) li.append(el('b', { textContent: 'TOI' }));
+      else {
+        const d = window.__mp?.distTo?.(p.uid);
+        if (d != null) li.append(el('small', { textContent: d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km' }));
+        const go = el('button', { type: 'button', className: 'alt', textContent: 'Rejoindre', title: 'Ferme le menu et te téléporte près de ce joueur' });
+        go.onclick = () => { hide(); window.dispatchEvent(new CustomEvent('hub-goto', { detail: { uid: p.uid } })); };
+        li.append(go);
+      }
       ul.append(li);
     }
   }
+  function publish() {
+    const now = Date.now();
+    const list = players.map(p => ({ ...p, present: present(p, now) }));
+    const detail = { code: room, uid: user ? user.uid : null, players: list, at: now };
+    window.__hubRoom = detail;
+    if (room && user) render(list);
+    window.dispatchEvent(new CustomEvent('hub-room', { detail }));
+  }
+  function onSnap(s) {
+    const now = Date.now();
+    players = s.docs.map(d => ({ uid: d.id, ...d.data() }));
+    const ids = new Set();
+    for (const p of players) {
+      ids.add(p.uid);
+      const sig = p.lastSeen + '|' + (p.pt || 0), o = seen.get(p.uid);
+      if (!o) seen.set(p.uid, { sig, t: now, changed: false, hint: Math.abs(now - (p.lastSeen || 0)) < 120000 });
+      else if (o.sig !== sig) { o.sig = sig; o.t = now; o.changed = true; }
+    }
+    for (const k of [...seen.keys()]) if (!ids.has(k)) seen.delete(k);
+    publish();
+  }
   async function enter(code) {
-    room = code;
-    await F.setDoc(F.doc(db, 'rooms', code, 'players', user.uid), me());
-    unsub = F.onSnapshot(F.collection(db, 'rooms', code, 'players'), s => { players = s.docs.map(d => ({ uid: d.id, ...d.data() })); render(); });
-    beat = setInterval(() => F.updateDoc(F.doc(db, 'rooms', code, 'players', user.uid), { lastSeen: Date.now(), skin: currentSkin(), suit: suit() }).catch(() => {}), 15000);
-    tick = setInterval(render, 10000);
+    room = code; seen.clear();
+    await F.setDoc(pref(code), me());
+    unsub = F.onSnapshot(F.collection(db, 'rooms', code, 'players'), onSnap, e => msg('Salon : ' + (e.code || e.message)));
+    beat = setInterval(() => {
+      if (!room) return;
+      F.updateDoc(pref(room), { lastSeen: Date.now(), skin: currentSkin(), suit: suit(), ...posNow() })
+        .catch(() => F.setDoc(pref(room), me()).catch(() => {}));
+    }, 15000);
+    tick = setInterval(publish, 5000);   // réévalue qui est encore là
     $('#hub-room-code', hub).textContent = code;
     $('#hub-room-off', hub).hidden = true; $('#hub-room-on', hub).hidden = false; msg('');
+    publish();
   }
   async function leave() {
     if (!room) return;
     const code = room; room = null;
-    clearInterval(beat); clearInterval(tick); if (unsub) unsub();
+    clearInterval(beat); clearInterval(tick); if (unsub) unsub(); unsub = null;
     try { await F.deleteDoc(F.doc(db, 'rooms', code, 'players', user.uid)); } catch {}
-    players = [];
+    players = []; seen.clear(); publish();
     $('#hub-room-off', hub).hidden = false; $('#hub-room-on', hub).hidden = true;
   }
   $('#hub-create', hub).onclick = async () => {
@@ -237,12 +291,19 @@ async function init() {
     } catch (e) { msg('Impossible de rejoindre : ' + (e.code || e.message)); }
   };
   $('#hub-leave', hub).onclick = leave;
+  addEventListener('hub-leave', leave);          // le mode histoire (solo) quitte le salon
+  // Position du joueur, envoyée par le jeu (au plus une écriture toutes les 0,7 s).
+  addEventListener('hub-pos', e => {
+    if (!room || !user) return;
+    const now = Date.now(); if (now - lastPos < 700) return; lastPos = now;
+    F.updateDoc(pref(room), { ...e.detail, lastSeen: now, pt: now }).catch(() => {});
+  });
   // Les autres joueurs du salon voient ton personnage dès que tu en changes.
   addEventListener('hub-skin', () => {
-    if (room && user) F.updateDoc(F.doc(db, 'rooms', room, 'players', user.uid), { skin: currentSkin() }).catch(() => {});
+    if (room && user) F.updateDoc(pref(room), { skin: currentSkin() }).catch(() => {});
   });
   addEventListener('hub-suit', () => {
-    if (room && user) F.updateDoc(F.doc(db, 'rooms', room, 'players', user.uid), { suit: suit() }).catch(() => {});
+    if (room && user) F.updateDoc(pref(room), { suit: suit() }).catch(() => {});
   });
 
   /* --- État de connexion --- */

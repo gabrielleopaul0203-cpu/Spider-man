@@ -8,7 +8,10 @@ const defaults = () => ({
   suits: ['none'], suit: 'none',
   done: { heist: 0, rescue: 0, race: 0, stolen: 0, chase: 0 }, total: 0, kos: 0, streak: 0,
   best: { race: 0 },
+  story: { ch: 0, step: 0, chapters: [] },   // mode histoire : chapitre en cours, étape, chapitres terminés
 });
+// Drapeaux de session (jamais écrits dans la sauvegarde) : le mode histoire coupe les missions libres.
+export const flags = { story: false, storyInfo: null };
 function merge(base, src) {
   if (!src || typeof src !== 'object') return base;
   for (const k in base) {

@@ -46,3 +46,10 @@
 #hub .skin.on{background:#473f66;box-shadow:inset 0 0 0 2px #ffbd75}
 #hub li em{font-style:normal;font-size:12px;opacity:.75;margin-left:auto;margin-right:6px}
 #hub li b{margin-left:0}
+#hub li span{font-weight:700}
+#hub li small{font-size:12px;opacity:.8;margin-right:4px}
+#hub li button{height:30px;padding:0 12px;font-size:12px;border-radius:99px;width:auto}
+#hub-room-n{margin:2px 0 4px;font-weight:700}
+#hub .story{width:100%;height:46px;margin:-6px 0 14px;font-size:16px;background:#3a3354;color:#ffedcf;box-shadow:inset 0 0 0 2px #ffbd75}
+#hub .story:hover{background:#473f66}
+#hub .story small{font-size:11px;opacity:.75;margin-left:4px;letter-spacing:.08em;text-transform:uppercase}
