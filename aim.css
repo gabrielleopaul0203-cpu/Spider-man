@@ -7,9 +7,9 @@
 #sv-cross .ring{stroke-width:1.7;opacity:.78}
 #sv-cross .dot{fill:#fff6e6;stroke:none;opacity:.95}
 #sv-cross .tick{stroke-width:2.2;opacity:0;transform:scale(1.35)}
-/* La visée touche un mur mais la toile n'y tient pas (trop loin, trop près, trop bas, caché, vitre...) */
-#sv-cross[data-state=solid] .ring{opacity:.5;stroke:#c9c2d6}
-#sv-cross[data-state=solid] .dot{fill:#c9c2d6;opacity:.7}
+/* Surface visée mais hors de portée : curseur grisé, la toile partirait dans le vide */
+#sv-cross[data-state=far] .ring{opacity:.5;stroke:#c9c2d6;stroke-dasharray:4 3}
+#sv-cross[data-state=far] .dot{fill:#c9c2d6;opacity:.7}
 /* Accrochable : le curseur se referme en doré */
 #sv-cross[data-state=ok] .ring{stroke:#ffbd75;opacity:1;stroke-width:2;transform:scale(.86)}
 #sv-cross[data-state=ok] .dot{fill:#ffbd75;opacity:1}
@@ -21,7 +21,7 @@
 #sv-cross.fire .tick{opacity:.9}
 
 /* Boutons tactiles TOILE G / TOILE D (maintenus) : visibles seulement sur écran tactile pendant le jeu */
-.sv-wb{position:fixed;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+.sv-wb{-webkit-touch-callout:none;position:fixed;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   width:88px;height:88px;padding:0;border:0;border-radius:50%;cursor:pointer;color:#201b34;background:#ffbd75;
   box-shadow:0 0 0 2px #201b34,0 3px 0 2px #ef6161,0 6px 16px rgba(16,12,36,.5);touch-action:none;user-select:none;-webkit-user-select:none;
   -webkit-tap-highlight-color:transparent;transition:background .08s,transform .06s}

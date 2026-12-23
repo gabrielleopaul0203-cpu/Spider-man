@@ -66,7 +66,8 @@ function upgradesTab() {
     const U = Cb.UPGRADES[k], lv = s.up[k], max = lv >= U.max, cost = U.costs[lv];
     const pips = el('div', { class: 'pips' }); for (let i = 0; i < U.max; i++) pips.append(el('i', { class: i < lv ? 'on' : '' }));
     const btn = max ? el('button', { class: 'ok', text: 'Niveau max', disabled: '' }) : el('button', { class: 'buy' + (s.coins >= cost ? '' : ' poor'), text: 'Améliorer ' + money(cost), onclick: () => buyUp(k) });
-    grid.append(el('div', { class: 'row' }, el('span', { class: 'ic', text: U.icon }), el('div', { class: 'tx' }, el('b', { text: U.name + ' — niveau ' + lv + '/' + U.max }), el('p', { text: U.per }), pips), btn));
+    const now = k !== 'range' ? null : el('p', { class: 'st', text: max ? `Portée actuelle : ${Cb.reachAt(lv)} m (maximum)` : `Portée actuelle : ${Cb.reachAt(lv)} m → niveau suivant : ${Cb.reachAt(lv + 1)} m` });
+    grid.append(el('div', { class: 'row' }, el('span', { class: 'ic', text: U.icon }), el('div', { class: 'tx' }, el('b', { text: U.name + ' — niveau ' + lv + '/' + U.max }), el('p', { text: U.per }), now, pips), btn));
   }
   return grid;
 }

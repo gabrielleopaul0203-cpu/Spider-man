@@ -30,7 +30,7 @@ swap(
 swap(
     "web-exact-method",
     "return{reset:E,attach:S,swing:D,",
-    "return{exact:function(H,j){a.copy(t).y+=1.28;if(!r(a,H))return!1;f.set(0,0,0);m=0;T();A=!1;h.copy(j);"
+    "return{exact:function(H,j,F){a.copy(t).y+=1.28;if(!F&&!r(a,H))return!1;f.set(0,0,0);m=0;T();A=!1;h.copy(j);"
     "c.subVectors(H,a);g=c.length();s.hand=c.x*h.z-c.z*h.x>0?1:-1;s.anchor=H.clone();R();return!0},"
     "reset:E,attach:S,swing:D,",
 )
@@ -173,6 +173,24 @@ swap(
     "minimap-show",
     'const V=z==="ready"||z==="run"||I.roaming;',
     'const V=z==="ready"||z==="run"||I.roaming||!!window.__sv?.mapWanted?.();',
+)
+
+# Une toile tenue ne se detache pas toute seule : le moteur demande a game/webs.js avant de lacher.
+# (accroche trop basse, trop proche ou masquee par un coin : la corde du module prend le relais)
+swap(
+    "web-keep",
+    "if(ie<4||c.y<.95||!r(a,W))return!1;",
+    "if(ie<4||c.y<.95||!r(a,W))return!!window.__sv?.webs?.keep?.(H,W);",
+)
+swap(
+    "web-visible-hold",
+    'if(p.anchor&&!b.visible()&&(b.release(.13),nt("air")),',
+    'if(p.anchor&&!b.visible()&&!window.__sv?.webs?.holding?.(p.anchor)&&(b.release(.13),nt("air")),',
+)
+swap(
+    "web-headbump-hold",
+    'Re&&Gt&&(P=!0,N.copy(a),D.copy(S),ne&&M.block(),Me=.48,b.release(),nt("air"))',
+    'Re&&Gt&&!window.__sv?.webs?.holding?.(p.anchor)&&(P=!0,N.copy(a),D.copy(S),ne&&M.block(),Me=.48,b.release(),nt("air"))',
 )
 
 open(dst, "w", encoding="utf-8").write(s)

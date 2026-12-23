@@ -13,7 +13,10 @@ export const WEBS = {
   fast:     { id: 'fast',     name: 'Toile rapide',     short: 'RAPIDE',    color: 0xc4ff9a, css: '#c4ff9a', cost: 4,  cd: 0.12, dmg: 3,  slow: 1.6, stack: 3, key: 4, desc: 'Tir en rafale, ralentit et englue après 3 touches.' },
 };
 export const WEB_ORDER = ['normal', 'electric', 'impact', 'fast'];
+export const REACH_BASE = 110, REACH_STEP = 20;          // portée d'accroche des toiles (m) : base + pas par niveau
+export const reachAt = lv => REACH_BASE + REACH_STEP * Math.max(0, Math.min(4, lv | 0));
 export const UPGRADES = {
+  range:  { name: 'Portée des toiles',     icon: '🎯', max: 4, costs: [200, 400, 700, 1100], per: `+${REACH_STEP} m d'accroche par niveau (les deux mains)` },
   swing:  { name: 'Vitesse de balancement', icon: '🕸', max: 5, costs: [150, 300, 500, 800, 1200], per: '+3 % de vitesse de toile par niveau' },
   health: { name: 'Vie',                   icon: '❤', max: 5, costs: [120, 250, 420, 650, 950],   per: '+20 points de vie par niveau' },
   damage: { name: 'Dégâts',                icon: '👊', max: 5, costs: [140, 280, 480, 750, 1100], per: '+15 % de dégâts par niveau' },
@@ -28,7 +31,7 @@ export const setRespawnProvider = f => { respawnProvider = f; };
 
 export const stats = () => {
   const u = state().up;
-  return { maxHp: 100 + 20 * u.health, dmg: 1 + 0.15 * u.damage, maxEn: 100 + 15 * u.energy, enRegen: 10 + 1.8 * u.energy, swing: 0.03 * u.swing };
+  return { maxHp: 100 + 20 * u.health, dmg: 1 + 0.15 * u.damage, maxEn: 100 + 15 * u.energy, enRegen: 10 + 1.8 * u.energy, swing: 0.03 * u.swing, reach: reachAt(u.range) };
 };
 
 let T, bonesOf = null, held = { x: false, g: false }, atk = null, comboIdx = 0, comboT = 0, queued = false, avatar = null, bones = null, lastSafe = null, safeT = 0, frame = 0;
@@ -283,7 +286,8 @@ export function update(dt) {
 function findAvatar() {
   const scene = sv().scene; if (!scene) return null;
   if (!T) { T = sv().T; tmpInit(); }
-  const shown = o => { for (; o; o = o.parent) if (o.visible === false) return false; return true; };
+  // visible ET encore dans la scene : apres un changement de personnage l'ancien modele est retire mais reste « visible »
+  const shown = o => { for (; o; o = o.parent) { if (o.visible === false) return false; if (o === scene) return true; } return false; };
   if (avatar && avatar.parent && shown(avatar)) { if (bonesOf !== avatar.skeleton) { bones = {}; for (const b of avatar.skeleton.bones) bones[b.name] = b; bonesOf = avatar.skeleton; } return avatar; }
   avatar = null; bones = null;
   scene.traverse(o => { if (!avatar && o.isSkinnedMesh && shown(o) && o.skeleton?.bones?.some(b => b.name === 'upperarm_r')) avatar = o; });

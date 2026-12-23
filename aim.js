@@ -1,15 +1,12 @@
-// SPIDERMAN : curseur de visée central et sonde de visée exacte (ce que le curseur désigne, accrochable ou non).
+// SPIDERMAN : curseur de visée central et sonde de visée exacte (ce que le curseur désigne, à portée ou non).
 // Les toiles clic gauche / clic droit sont gérées par game/webs.js ; ici on ne fait que viser et afficher.
 // S'appuie sur les points d'accroche exposés par le jeu dans window.__sv (voir tools/patch_game.py).
 const sv = window.__sv || (window.__sv = {});
 
-const RAY = 140;          // portée du rayon de visée depuis la caméra (m)
-const REACH = 110;        // portée maximale de la toile depuis la main (m)
-const MIN_REACH = 4;      // en dessous, le jeu refuse l'accroche
-const MIN_RISE = 1.0;     // le point doit être au moins 1 m au-dessus de la main (en l'air)
-const MIN_RISE_GROUND = 6; // depuis le sol le départ est un saut : il faut une prise bien plus haute
+const BASE_REACH = 110;   // portée de base si le module des toiles n'est pas encore chargé (m)
 const HAND = 1.28;        // hauteur de la main au-dessus des pieds (m)
-const nearby = [];
+const STREET = -19.2;     // hauteur de la rue : le sol n'est pas un objet de collision, on le calcule
+const CHUNK = 40;         // le rayon est testé par tronçons (beaucoup plus rapide qu'une grande zone)
 
 /* ---------- Rayon passant par le centre de l'écran ---------- */
 function ray() {
@@ -27,32 +24,38 @@ function ray() {
   };
 }
 
-/* La toile ne s'accroche que sur les surfaces « grip » (immeubles, piliers, murs de pont). */
-function gripAt(geo, P) {
-  geo.query(P.x - 0.7, P.z - 0.7, P.x + 0.7, P.z + 0.7, nearby, P.y - 0.7, P.y + 0.7);
-  for (const s of nearby) {
-    if (!s.grip || s.dynamic || s.player === false) continue;
-    if (P.y < s.minY - 0.7 || P.y > s.maxY + 0.7) continue;
-    if (geo.overlap(s, P.x, P.z, 0.65)) return true;
-  }
-  return false;
+const along = (r, t) => ({ x: r.o.x + r.d.x * t, y: r.o.y + r.d.y * t, z: r.o.z + r.d.z * t });
+
+/* Distance (depuis la caméra) à la rue, si le rayon descend vers elle. L'eau n'est pas une surface. */
+function streetHit(ctl, r) {
+  if (!(r.d.y < -1e-4)) return Infinity;
+  const t = (STREET - r.o.y) / r.d.y;
+  if (!(t > 0)) return Infinity;
+  const p = along(r, t);
+  return Number.isFinite(ctl.street(p.x, p.z)) ? t : Infinity;
 }
 
-/* Que vise le curseur ? state = none (rien) | solid (une surface sans prise) | ok (accrochable) */
-export function probeRay(r) {
+/* Que vise le curseur ? Première surface rencontrée, quelle qu'elle soit (mur, toit, rue, sol, objet...).
+   state = none (ciel, eau) | far (surface hors de portée) | ok (la toile s'accroche à ce point précis) */
+export function probeRay(r, reach = sv.reach?.() ?? BASE_REACH) {
   const ctl = sv.ctl;
   if (!r || !ctl || !ctl.geo || !ctl.position) return { state: "none" };
   const geo = ctl.geo, pos = ctl.position;
-  const end = { x: r.o.x + r.d.x * RAY, y: r.o.y + r.d.y * RAY, z: r.o.z + r.d.z * RAY };
-  const t = geo.cast(r.o, end, 0.05, true);
-  if (!(t < RAY - 0.01)) return { state: "none" };
-  const P = { x: r.o.x + r.d.x * t, y: r.o.y + r.d.y * t, z: r.o.z + r.d.z * t };
   const hand = { x: pos.x, y: pos.y + HAND, z: pos.z };
+  // on ignore ce qui se trouve entre la caméra et le personnage
+  const t0 = Math.max(0, (hand.x - r.o.x) * r.d.x + (hand.y - r.o.y) * r.d.y + (hand.z - r.o.z) * r.d.z - 0.6);
+  const ground = streetHit(ctl, r);
+  const last = Math.min(t0 + reach + CHUNK, ground);
+  let t = ground;
+  for (let a = t0; a < last; a += CHUNK) {
+    const b = Math.min(last, a + CHUNK);
+    const c = geo.cast(along(r, a), along(r, b), 0.05, true);
+    if (c < b - a - 0.01) { t = a + c; break; }
+  }
+  if (!Number.isFinite(t)) return { state: "none" };
+  const P = along(r, t);
   const dist = Math.hypot(P.x - hand.x, P.y - hand.y, P.z - hand.z);
-  const mode = ctl.action?.mode, rise = mode === "ground" || mode === "land" ? MIN_RISE_GROUND : MIN_RISE;
-  const ok = dist >= MIN_REACH && dist <= REACH && P.y - hand.y >= rise
-    && gripAt(geo, P) && !geo.occluded(hand, P);
-  return { state: ok ? "ok" : "solid", point: P, dist };
+  return { state: dist <= reach ? "ok" : "far", point: P, dist, reach };
 }
 
 export const probe = () => probeRay(ray());

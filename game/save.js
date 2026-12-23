@@ -3,7 +3,7 @@
 const KEY = 'swing-hero';
 const defaults = () => ({
   v: 1, coins: 0, missionsOn: true,
-  up: { swing: 0, health: 0, damage: 0, energy: 0 },
+  up: { swing: 0, health: 0, damage: 0, energy: 0, range: 0 },
   webs: ['normal'], web: 'normal',
   suits: ['none'], suit: 'none',
   done: { heist: 0, rescue: 0, race: 0, stolen: 0, chase: 0 }, total: 0, kos: 0, streak: 0,
