@@ -1,0 +1,41 @@
+/* Roue des toiles (Tab). Pas de pastille du mode sous le viseur (toiles7) :
+   le mode se lit à la couleur du viseur. Aucune jauge d'énergie. */
+#sv-mode-flash{position:fixed;left:50%;top:calc(50% - 84px);transform:translateX(-50%) scale(.9);z-index:9;
+  padding:6px 16px;border-radius:999px;background:rgba(22,19,40,.85);color:#6ec3ff;pointer-events:none;
+  font:italic 800 19px/1.2 "Barlow Condensed",system-ui,sans-serif;letter-spacing:.04em;
+  opacity:0;transition:opacity .15s,transform .15s}
+#sv-mode-flash.on{opacity:1;transform:translateX(-50%) scale(1)}
+
+#sv-wheel{position:fixed;inset:0;z-index:12;display:grid;place-items:center;pointer-events:none;
+  background:radial-gradient(circle at 50% 50%,rgba(16,12,36,.18) 0 190px,rgba(16,12,36,.55) 340px)}
+#sv-wheel[hidden]{display:none}
+.sv-wheel-ring{position:relative;width:min(76vmin,420px);height:min(76vmin,420px)}
+.sv-wheel-ring svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 6px 18px rgba(10,8,30,.6))}
+#sv-wheel .seg{fill:rgba(32,27,52,.82);stroke:rgba(255,237,207,.28);stroke-width:1.5;transition:fill .1s}
+#sv-wheel .seg.hi{fill:var(--c);stroke:#fff6e6;stroke-width:2.5}
+.sv-wheel-item{position:absolute;left:50%;top:50%;width:96px;text-align:center;pointer-events:none;
+  color:#ffedcf;text-shadow:0 1px 3px rgba(10,8,30,.95)}
+.sv-wheel-item img{display:block;width:52px;height:52px;object-fit:contain;margin:0 auto 1px;filter:drop-shadow(0 2px 5px rgba(10,8,30,.8))}
+.sv-wheel-item.hi img{transform:scale(1.12)}
+.sv-wheel-item span{font:italic 800 13.5px/1.15 "Barlow Condensed",system-ui,sans-serif;
+  letter-spacing:.03em;text-transform:uppercase}
+.sv-wheel-item.hi{color:#201b34;text-shadow:none}
+.sv-wheel-center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:150px;text-align:center;
+  padding:10px 8px;border-radius:50%;background:rgba(22,19,40,.88);border:2px solid rgba(255,237,207,.35)}
+.sv-wheel-center img{display:block;width:44px;height:44px;object-fit:contain;margin:0 auto 2px;filter:drop-shadow(0 2px 5px rgba(10,8,30,.8))}
+.sv-wheel-center b{display:block;font:italic 800 17px/1.15 "Barlow Condensed",system-ui,sans-serif;
+  letter-spacing:.03em;text-transform:uppercase}
+.sv-wheel-center span{display:block;margin-top:3px;color:#ffedcf;font:500 12px/1.3 system-ui,sans-serif}
+
+/* Bouton tactile TOILES : au-dessus des boutons TOILE G/D, côté pouce gauche pour ne pas gêner. */
+#sv-wheel-btn{position:fixed;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  left:calc(env(safe-area-inset-left,0px) + clamp(18px,5vw,60px));
+  bottom:calc(env(safe-area-inset-bottom,0px) + clamp(20px,6vh,64px) + 76px);
+  width:76px;height:76px;padding:0;border:0;border-radius:50%;cursor:pointer;color:#201b34;background:#c39bff;
+  box-shadow:0 0 0 2px #201b34,0 3px 0 2px #ef6161,0 6px 16px rgba(16,12,36,.5);
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#sv-wheel-btn.on{display:flex}
+#sv-wheel-btn img{width:38px;height:38px;object-fit:contain}
+#sv-wheel-btn small{font:italic 800 11.5px/1 "Barlow Condensed",system-ui,sans-serif;letter-spacing:.05em}
+@media (pointer:fine){#sv-wheel-btn{display:none!important}}
+@media (prefers-reduced-motion:reduce){#sv-mode-flash{transition:none}#sv-wheel .seg{transition:none}}

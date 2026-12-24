@@ -1,0 +1,107 @@
+/* Menu pause SPIDERMAN « à notre sauce » (toiles13, mise en page refaite
+   toiles14) : remplace la carte Paused d'origine dans le <dialog> moteur.
+   CAUSE du menu écrasé à droite (capture Léo-Paul) : le CSS moteur donne au
+   dialogue width:364px, margin:auto clamp(...) auto auto (collé à droite),
+   padding 9px et overflow:auto ; notre panneau de 680px débordait dedans
+   (scrollbars horizontale+verticale, texte tronqué, sélecteur MANHATTAN
+   du coin par-dessus). Correctif : quand notre menu est affiché, le
+   dialogue devient un plein écran transparent qui centre le panneau,
+   sans aucun débordement horizontal possible. */
+.ink-controls dialog.sv-ours > article:first-child{display:none!important}
+.ink-controls dialog.sv-ours > .cue{display:none!important}
+.ink-controls dialog.sv-ours{position:fixed;inset:0;width:100vw;height:100dvh;
+  max-width:none;max-height:none;margin:0;padding:16px;border:0;background:transparent;
+  overflow:hidden;display:grid;place-items:center;box-sizing:border-box}
+.ink-controls dialog.sv-ours::backdrop{background:rgba(16,12,36,.62);backdrop-filter:saturate(.7)}
+/* Le coin moteur (sélecteur MANHATTAN, pause, musique) et le bouton Menu
+   du hub ne doivent pas passer par-dessus notre panneau. */
+body:has(dialog.sv-ours[open]) .ink-controls .play .corner,
+body:has(dialog.sv-ours[open]) #hub-btn{visibility:hidden!important}
+#sv-pause,#sv-pause *{box-sizing:border-box}
+#sv-pause{width:min(680px,92vw);max-height:92dvh;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;padding:22px 26px 16px;scrollbar-gutter:stable;
+  background:radial-gradient(ellipse at 85% -10%,#3a2a5c 0%,transparent 55%),#201b34;
+  color:#ffedcf;box-shadow:0 0 0 2px #ffbd75,7px 9px #ef6161;border-radius:6px;
+  font:500 15px/1.4 system-ui,sans-serif;text-align:left}
+#sv-pause[hidden]{display:none!important}
+#sv-pause h2{margin:0;font:italic 800 40px/1 system-ui,sans-serif;letter-spacing:-.02em;
+  text-transform:uppercase;text-shadow:-2px 2px #ef6161}
+#sv-pause .sv-pause-sub{margin:4px 0 0;opacity:.75;font-size:13px;overflow-wrap:anywhere}
+#sv-pause .sv-pause-head{display:flex;align-items:center;gap:14px;margin:0 0 16px}
+#sv-pause .sv-pause-logo{width:64px;height:64px;border-radius:14px;box-shadow:0 0 0 2px #ffbd75;flex:none}
+#sv-pause .sv-pause-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#sv-pause button{font:700 15px/1.15 system-ui,sans-serif;border:0;border-radius:4px;cursor:pointer;
+  min-height:46px;padding:8px 10px;background:#3a3354;color:#ffedcf;touch-action:manipulation;
+  white-space:normal;overflow-wrap:anywhere}
+#sv-pause button:hover{background:#473f66}
+#sv-pause button:focus-visible,#sv-pause input:focus-visible{outline:3px solid #6ec3ff;outline-offset:2px}
+#sv-pause .sv-resume{grid-column:1/-1;background:#ffbd75;color:#201b34;font-size:18px;min-height:54px}
+#sv-pause .sv-resume:hover{background:#ffce94}
+#sv-pause section{margin-top:16px;padding-top:14px;border-top:1px solid #473f66}
+#sv-pause h3{margin:0 0 8px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+/* Deux colonnes : libellé à gauche, contrôle à droite (largeur bornée,
+   le slider reste entièrement dans le panneau). */
+#sv-pause .sv-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,270px);
+  gap:4px 22px;align-items:center;padding:7px 0}
+#sv-pause .sv-row label{font-weight:600;min-width:0}
+#sv-pause .sv-row small{display:block;font-weight:500;opacity:.7;font-size:12.5px}
+#sv-pause .sv-ctl{display:flex;align-items:center;gap:10px;min-width:0}
+#sv-pause .sv-val{font:700 13px/1 ui-monospace,Menlo,Consolas,monospace;color:#ffbd75;
+  min-width:52px;text-align:right;flex:none}
+#sv-pause input[type=range]{flex:1 1 auto;min-width:0;width:100%;accent-color:#ffbd75;
+  height:28px;margin:0;cursor:pointer}
+/* Interrupteurs en pilule (checkbox native restylée, état lisible). */
+#sv-pause input.sv-switch{appearance:none;-webkit-appearance:none;justify-self:end;flex:none;
+  width:54px;height:30px;margin:0;border-radius:999px;background:#473f66;cursor:pointer;
+  position:relative;transition:background .15s}
+#sv-pause input.sv-switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;
+  border-radius:50%;background:#ffedcf;transition:transform .15s}
+#sv-pause input.sv-switch:checked{background:#ef6161}
+#sv-pause input.sv-switch:checked::after{transform:translateX(24px)}
+#sv-pause .sv-seg{display:flex;gap:6px;justify-self:end}
+#sv-pause .sv-seg button{min-height:40px;padding:6px 14px;border-radius:999px}
+#sv-pause .sv-seg button.on{background:#ffbd75;color:#201b34;box-shadow:inset 0 0 0 2px #201b34}
+#sv-pause .sv-modes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#sv-pause .sv-mode{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px 7px;
+  min-height:78px;font-size:12.5px;box-shadow:inset 0 0 0 2px transparent}
+#sv-pause .sv-mode img{width:40px;height:40px;object-fit:contain;filter:drop-shadow(0 2px 4px rgba(10,8,30,.8))}
+#sv-pause .sv-mode.on{box-shadow:inset 0 0 0 3px var(--c,#ffbd75);background:#473f66}
+#sv-pause .sv-credits{margin:16px 0 2px;padding-top:10px;border-top:1px solid #473f66;
+  font-size:12.5px;opacity:.8;text-align:center;overflow-wrap:anywhere}
+#sv-pause .sv-credits a{color:#ffbd75}
+#sv-pause .sv-ours-line{font-weight:700;color:#ffbd75;opacity:1}
+@media (max-width:600px){
+  .ink-controls dialog.sv-ours{padding:8px}
+  #sv-pause{width:min(680px,96vw);max-height:96dvh;padding:16px 16px 12px}
+  #sv-pause h2{font-size:32px}
+  #sv-pause .sv-row{grid-template-columns:minmax(0,1fr);gap:2px}
+  #sv-pause .sv-ctl{width:100%}
+  #sv-pause input.sv-switch,#sv-pause .sv-seg{justify-self:start}
+  #sv-pause .sv-modes{grid-template-columns:repeat(2,1fr)}
+  #sv-pause .sv-pause-actions{grid-template-columns:1fr}
+}
+/* Aide des touches masquée (paramètre) : bandeau en jeu + bandeau pause. */
+html.sv-hide-help .ink-controls .cue{display:none!important}
+/* Spider-sense (E / RB maintenu) : cadre ROUGE fort sur les bords de
+   l'écran, comme la bordure colorée d'un contrôle à distance, pulsation
+   subtile, fondu rapide à l'appui et au relâchement. Au-dessus du canvas,
+   sous les menus, ne bloque jamais les clics.
+   toiles15 (retour Léo-Paul « effet flou, pas trop jouable ») : AUCUN
+   backdrop-filter (il retraitait tout le canvas WebGL plein écran :
+   désaturation + contraste = image voilée/floue et coûteuse sur petit PC),
+   plus de rayons coniques, voile rouge repoussé aux bords : le centre de
+   l'image reste 100 % net et jouable, seul le cadre rouge signale l'effet. */
+#sv-sense{position:fixed;inset:0;z-index:11;pointer-events:none;opacity:0;
+  transition:opacity .12s ease-out;
+  background:radial-gradient(ellipse at center,transparent 72%,rgba(239,40,40,.10) 88%,rgba(220,20,20,.55) 100%);
+  box-shadow:inset 0 0 46px 14px rgba(239,40,40,.85),inset 0 0 110px 34px rgba(190,10,10,.38)}
+/* toiles16 fluidité : la pulsation anime l'OPACITÉ d'un pseudo-élément
+   (compositeur), plus les box-shadow plein écran (repaint coûteux à
+   chaque image sur petit PC, contribuait à l'impression de bug). */
+#sv-sense::after{content:"";position:absolute;inset:0;pointer-events:none;
+  box-shadow:inset 0 0 54px 17px rgba(255,55,55,.95),inset 0 0 124px 40px rgba(205,15,15,.44);
+  animation:sv-sense-pulse .9s ease-in-out infinite alternate}
+#sv-sense.on{opacity:1}
+#sv-sense[hidden]{display:none!important}
+@keyframes sv-sense-pulse{from{opacity:.35}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#sv-sense::after{animation:none}}

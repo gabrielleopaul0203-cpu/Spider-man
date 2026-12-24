@@ -1,0 +1,49 @@
+/* Curseur de visée central + bouton de toile */
+#sv-cross{position:fixed;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;z-index:8;pointer-events:none;
+  display:none;filter:drop-shadow(0 0 1.5px rgba(16,12,36,.95)) drop-shadow(0 0 3px rgba(16,12,36,.55))}
+#sv-cross.on{display:block}
+#sv-cross svg{width:100%;height:100%;overflow:visible}
+/* Viseur « arcs qui se ferment » (modèle 4 choisi par Léo-Paul le 2026-12-23) :
+   quatre arcs ouverts autour du point central ; ils se referment en pleine couleur du mode quand la toile peut accrocher. */
+#sv-cross .arcs{transform-origin:0 0;transform:scale(1.15);transition:transform .14s ease-out,opacity .12s}
+#sv-cross .arc{fill:none;stroke:var(--sv-mode,#fff6e6);stroke-width:2.2;stroke-linecap:round;opacity:.8;transition:stroke .12s,opacity .12s}
+#sv-cross .dot{fill:var(--sv-mode,#fff6e6);stroke:none;opacity:.95;transition:fill .12s,opacity .12s}
+/* Surface hors de portée OU rien visé (ciel/eau) : arcs ouverts et éteints,
+   la toile n'accrocherait rien (toiles8 : aucune toile dans les airs) */
+#sv-cross[data-state=far] .arcs,#sv-cross[data-state=none] .arcs{transform:scale(1.15)}
+#sv-cross[data-state=far] .arc,#sv-cross[data-state=none] .arc{stroke:var(--sv-mode,#fff6e6);opacity:.4}
+#sv-cross[data-state=far] .dot,#sv-cross[data-state=none] .dot{fill:var(--sv-mode,#fff6e6);opacity:.55}
+/* Accrochable : arcs refermés, couleur du mode à pleine opacité (far = même couleur éteinte) */
+#sv-cross[data-state=ok] .arcs{transform:scale(.88)}
+#sv-cross[data-state=ok] .arc{stroke:var(--sv-mode,#fff6e6);opacity:1}
+#sv-cross[data-state=ok] .dot{fill:var(--sv-mode,#fff6e6);opacity:1}
+/* Tir : le pulse (snap vers l'intérieur puis relâchement) est lancé en WAAPI par aim.js
+   (sv.crossPulse, appelé à chaque press() dans game/webs.js) pour se relancer à chaque toile,
+   même quand l'autre est déjà tenue — .fire reste actif tant qu'une toile est tenue, donc une
+   animation CSS sur .fire ne repartirait pas au 2e tir. .fire ne sert plus qu'à passer les arcs en pleine couleur. */
+#sv-cross.fire .arc{stroke:var(--sv-mode,#fff6e6);opacity:1}
+/* Pastilles des deux mains : celle de gauche s'allume quand la toile gauche part / tient, idem à droite */
+#sv-cross .pip{fill:#fff6e6;opacity:.28;stroke:none;transition:opacity .1s,fill .1s}
+#sv-cross.l-on .pl,#sv-cross.r-on .pr{fill:#9ff0e0;opacity:1}
+@media (prefers-reduced-motion:reduce){
+  #sv-cross .arcs{transition:none}
+  /* le pulse de tir est aussi désactivé côté JS (matchMedia dans aim.js) */
+}
+
+/* Boutons tactiles TOILE G / TOILE D (maintenus) : visibles seulement sur écran tactile pendant le jeu */
+.sv-wb{-webkit-touch-callout:none;position:fixed;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  width:88px;height:88px;padding:0;border:0;border-radius:50%;cursor:pointer;color:#201b34;background:#ffbd75;
+  box-shadow:0 0 0 2px #201b34,0 3px 0 2px #ef6161,0 6px 16px rgba(16,12,36,.5);touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;transition:background .08s,transform .06s}
+.sv-wb.on{display:flex}
+.sv-wb b{font-size:28px;line-height:1;font-weight:400}
+.sv-wb small{font:italic 800 12px/1 "Barlow Condensed",system-ui,sans-serif;letter-spacing:.05em;text-transform:uppercase}
+.sv-wb.down{background:#9ff0e0;transform:scale(.93)}
+/* Grille des boutons tactiles : mêmes marges que les boutons natifs du jeu (saut / plongeon), sans chevauchement.
+   [TIR][TYPE]  au-dessus ; [TOILE G][TOILE D] au centre du pouce ; [plongeon][FRAPPE] dessous ; le saut natif reste au-dessus de TOILE D. */
+:root{--svx:calc(env(safe-area-inset-right,0px) + clamp(18px,5vw,60px));--svy:calc(env(safe-area-inset-bottom,0px) + clamp(20px,6vh,64px))}
+.sv-wb.R{right:calc(var(--svx) + 14px);bottom:calc(var(--svy) + 76px)}
+.sv-wb.L{right:calc(var(--svx) + 112px);bottom:calc(var(--svy) + 76px)}
+/* Le bouton « grip » du jeu d'origine ne sert plus : on le sort de l'écran (le jeu garde pourtant l'élément) */
+.ink-controls [data-hold=grip]{right:-240px!important;bottom:-240px!important;width:8px!important;height:8px!important;opacity:0!important;pointer-events:none!important}
+@media (pointer:fine){.sv-wb{display:none!important}}
