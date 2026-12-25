@@ -1,11 +1,11 @@
 // Menu SPIDERMAN : chargement, bouton Jouer, salons multijoueur (code à partager),
 // connexion Google et synchro de la sauvegarde. Pas de mode histoire ni de boutique.
 import { firebaseConfig } from './firebase-config.js';
-import { initRooms } from './game/rooms.js';
+import { initRooms, leaveRoom, currentRoom } from './game/rooms.js';
 
 // Source unique de la version : badge accueil/chargement + pied du menu.
 // À incrémenter à CHAQUE déploiement (avec le ?v= de index.html).
-const VERSION_ID = 'v20261224-toiles33';
+const VERSION_ID = 'v20261224-toiles33-shiketsu';
 const VERSION = VERSION_ID + ' · toile exactement où tu vises, point fixe, balancement fluide.';
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const configured = !!(firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).startsWith('COLLE'));
@@ -20,10 +20,11 @@ const store = {
 const hub = el('div', { id: 'hub' });
 hub.innerHTML = `
 <div class="card">
-  <img class="game-logo-img" src="./logo.webp?v=20261224-toiles33" alt="Logo Swing City : silhouette qui se balance entre deux tours au crépuscule" width="512" height="512">
+  <img class="game-logo-img" src="./logo.webp?v=20261224-toiles33-shiketsu" alt="Logo Swing City : silhouette qui se balance entre deux tours au crépuscule" width="512" height="512">
   <h1 class="game-logo">Swing <span>City</span></h1>
   <p class="version-badge" id="hub-version-badge">Version ${VERSION_ID}</p>
   <p class="creator">Swing City — créé par Léo-Paul</p>
+  <p class="creator shiketsu">Version par Shiketsu</p>
   <p class="sub help-keys">Balance-toi entre les tours. <b>ZQSD</b> pour te déplacer, Espace pour sauter, Shift pour sprinter. Clic gauche = toile gauche, clic droit = toile droite. Maintiens Tab pour choisir ton type de toile (8 modes, illimités). Maintiens <b>E</b> = sens d’araignée (monde très ralenti, illimité). Touche <b>B</b> = vue première personne on/off. Touche L = classement. Échap = menu pause.</p>
   <p class="sub help-pad">🎮 <b>Manette</b> : stick gauche = te déplacer (à fond ou clic stick = sprinter), stick droit = caméra, <b>LT</b> = toile gauche, <b>RT</b> = toile droite, <b>A</b> = sauter, <b>B</b> = bond si une toile est tenue (lâche + projection), sinon plonger, <b>LB maintenu</b> = roue des toiles (jeu figé, stick droit pour choisir), <b>RB maintenu</b> = sens d’araignée (ralenti, illimité), croix gauche/droite = changer de toile, <b>R3</b> (clic stick droit) = vue première personne, <b>Start</b> = pause.</p>
   <p class="sub help-phone">📱 <b>Téléphone</b> : joystick où tu poses ton pouce à gauche pour te déplacer (pousse à fond pour sprinter), glisse ton doigt à droite pour la caméra et viser. <b>TOILE G / TOILE D</b> maintenus = toiles, <b>TOILES</b> maintenu + glisser = choisir le type de toile, <b>SAUT</b>, <b>PLONGEON</b>, <b>SENS</b> maintenu = sens d’araignée (monde ralenti), <b>VUE</b> = vue première personne on/off. Le paysage est plus facile.</p>
@@ -57,7 +58,7 @@ hub.innerHTML = `
         <input id="hub-room-input" maxlength="6" placeholder="CODE" autocomplete="off">
         <button id="hub-room-join" class="alt">Rejoindre</button>
       </div>
-      <p class="msg">Pas besoin de compte Google pour rejoindre un salon.</p>
+      <p class="msg">Si le salon te le demande, connecte-toi avec Google (section « Compte » plus bas).</p>
     </div>
     <div id="hub-room-in" hidden>
       <p class="code" id="hub-room-code"></p>
@@ -159,14 +160,17 @@ if (!configured) {
 }
 
 async function init() {
+  // Base temps réel : utilisée seulement si la config donne son adresse.
+  // Sinon les positions des salons passent par Firestore (game/rooms.js).
+  const hasRTDB = !!firebaseConfig.databaseURL;
   const [{ initializeApp }, A, F, D] = await Promise.all([
     import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'),
-    import(SDK + 'firebase-firestore.js'), import(SDK + 'firebase-database.js'),
+    import(SDK + 'firebase-firestore.js'), hasRTDB ? import(SDK + 'firebase-database.js') : null,
   ]);
   const app = initializeApp(firebaseConfig);
   const auth = A.getAuth(app);
   const db = F.getFirestore(app);
-  const rtdb = D.getDatabase(app);
+  const rtdb = hasRTDB ? D.getDatabase(app) : null;
   let user = null, syncReady = false, lastPushed = '';
 
   $('#hub-login', hub).onclick = async () => {
@@ -174,19 +178,34 @@ async function init() {
     try {
       // Si on est en compte invité (salon), on rattache Google au même compte.
       if (auth.currentUser?.isAnonymous) {
-        try { await A.linkWithPopup(auth.currentUser, provider); return; }
-        catch (e) { if (e.code !== 'auth/credential-already-in-use') throw e; }
+        try {
+          await A.linkWithPopup(auth.currentUser, provider);
+          await onUser(auth.currentUser); // un rattachement ne déclenche pas onAuthStateChanged
+          return;
+        } catch (e) {
+          if (e.code !== 'auth/credential-already-in-use') throw e;
+          // Compte Google déjà existant : on quitte le salon invité avant d'en changer.
+          if (currentRoom()) await leaveRoom();
+          const cred = A.GoogleAuthProvider.credentialFromError(e);
+          if (cred) { await A.signInWithCredential(auth, cred); return; }
+        }
       }
       await A.signInWithPopup(auth, provider);
     } catch (e) { if (e.code !== 'auth/popup-closed-by-user') msg('Connexion impossible : ' + (e.code || e.message)); }
   };
-  $('#hub-logout', hub).onclick = async () => { await pushSave(); syncReady = false; await A.signOut(auth); };
+  $('#hub-logout', hub).onclick = async () => {
+    await pushSave(); syncReady = false;
+    if (currentRoom()) await leaveRoom();
+    await A.signOut(auth);
+  };
 
   /* --- Synchronisation de la sauvegarde (localStorage <-> Firestore users/{uid}) --- */
-  const skip = k => k.startsWith('hub_') || k.startsWith('firebase');
+  // Uniquement les clés du jeu : sur github.io, le localStorage est commun à tous
+  // les sites du même compte GitHub, on ne copie ni n'écrase les leurs.
+  const ownKey = k => /^(swing|sv_)/.test(k);
   const snapshot = () => {
     const o = {};
-    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!skip(k)) o[k] = localStorage.getItem(k); } } catch {}
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (ownKey(k)) o[k] = localStorage.getItem(k); } } catch {}
     return o;
   };
   const syncMsg = t => { $('#hub-sync', hub).textContent = t; };
@@ -218,7 +237,7 @@ async function init() {
       if (useCloud) {
         try {
           const o = JSON.parse(cloud.data);
-          for (const [k, v] of Object.entries(o)) store.set(k, v);
+          for (const [k, v] of Object.entries(o)) if (ownKey(k)) store.set(k, v);
           store.set('hub_lastSync', String(cloud.updatedAt));
           lastPushed = cloud.data;
           if (!sessionStorage.getItem('hub_reloaded')) { sessionStorage.setItem('hub_reloaded', '1'); location.reload(); return; }
@@ -236,17 +255,22 @@ async function init() {
   /* --- État de connexion --- */
   initRooms({ A, F, D, auth, db, rtdb, hub, say: msg });
 
-  A.onAuthStateChanged(auth, async u => {
+  async function onUser(u) {
     const googleUser = u && !u.isAnonymous ? u : null;
     user = googleUser;
     $('#hub-out', hub).hidden = !!googleUser; $('#hub-in', hub).hidden = !googleUser;
     if (googleUser) {
-      $('#hub-name', hub).textContent = googleUser.displayName || googleUser.email || 'Connecté';
+      // Après un rattachement invité → Google, nom et photo sont dans providerData.
+      const info = googleUser.providerData?.[0] || {};
+      const fullName = googleUser.displayName || info.displayName || '';
+      const photoURL = googleUser.photoURL || info.photoURL || '';
+      $('#hub-name', hub).textContent = fullName || googleUser.email || info.email || 'Connecté';
       const photo = $('#hub-photo', hub);
-      if (googleUser.photoURL) { photo.src = googleUser.photoURL; photo.hidden = false; } else photo.hidden = true;
+      if (photoURL) { photo.src = photoURL; photo.hidden = false; } else photo.hidden = true;
       const pseudoInput = $('#hub-pseudo', hub);
-      if (!pseudoInput.value && googleUser.displayName) pseudoInput.value = googleUser.displayName.slice(0, 24);
+      if (!pseudoInput.value && fullName) pseudoInput.value = fullName.slice(0, 24);
       try { await firstSync(); } catch (e) { syncMsg('Synchro échouée : ' + (e.code || e.message)); }
     } else { syncMsg(''); }
-  });
+  }
+  A.onAuthStateChanged(auth, onUser);
 }

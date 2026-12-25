@@ -8,7 +8,7 @@
 import { settings } from './settings.js';
 import { MODES } from './modes.js';
 
-export const PAUSE_VERSION = 'v20261224-toiles33';
+export const PAUSE_VERSION = 'v20261224-toiles33-shiketsu';
 
 const pct = v => Math.round(v * 100) + ' %';
 const mult = v => '×' + v.toFixed(2).replace(/0$/, '').replace('.', ',');
@@ -28,7 +28,7 @@ export function initPauseMenu({ onDefaultMode } = {}) {
     const v = settings.values;
     ours.innerHTML = `
       <div class="sv-pause-head">
-        <img class="sv-pause-logo" src="./logo.webp?v=20261224-toiles33" alt="Logo Swing City" width="512" height="512">
+        <img class="sv-pause-logo" src="./logo.webp?v=20261224-toiles33-shiketsu" alt="Logo Swing City" width="512" height="512">
         <div>
           <h2>Pause</h2>
           <p class="sv-pause-sub">SWING CITY · ${PAUSE_VERSION} · Échap / Start pour reprendre</p>
@@ -78,6 +78,7 @@ export function initPauseMenu({ onDefaultMode } = {}) {
         </div>
       </section>
       <p class="sv-credits"><span class="sv-ours-line">Swing City — créé par Léo-Paul</span><br>
+        <span class="sv-ours-line">Version par Shiketsu</span><br>
         Base du jeu : <a href="https://github.com/earthtojake/swingverse" target="_blank" rel="noopener">Swingverse par earthtojake</a> (licence MIT)<br>
         Version ${PAUSE_VERSION}</p>`;
 

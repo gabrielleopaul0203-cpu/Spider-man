@@ -12,7 +12,7 @@ export const MODES = [
   { id: 'longue',   name: 'Longue portée',   icon: 'icons/mode-longue.webp?v=20261223-toiles11', color: '#7be495', desc: 'Comme la classique jusqu’à 600 m, et remonte un peu' },
   { id: 'double',   name: 'Double toile',    icon: 'icons/mode-double.webp?v=20261223-toiles11', color: '#c39bff', desc: 'Un clic tire les deux mains en même temps' },
   { id: 'filet',    name: 'Filet trampoline',icon: 'icons/mode-filet.webp?v=20261223-toiles11', color: '#9ff0e0', desc: 'Pose un filet qui te fait rebondir (10 s)' },
-  { id: 'auto',     name: 'Automatique',     icon: 'icons/mode-auto.webp?v=20261224-toiles33', color: '#54f0ff', desc: 'Aucun bouton : regarde où tu veux aller, les toiles se tirent toutes seules gauche-droite. Clic = forcer, puis ça reprend. Changer de mode = arrêter' },
+  { id: 'auto',     name: 'Automatique',     icon: 'icons/mode-auto.webp?v=20261224-toiles33-shiketsu', color: '#54f0ff', desc: 'Aucun bouton : regarde où tu veux aller, les toiles se tirent toutes seules gauche-droite. Clic = forcer, puis ça reprend. Changer de mode = arrêter' },
   { id: 'para',     name: 'Parachute',       icon: 'icons/mode-para.webp?v=20261223-toiles11', color: '#ffe28a', desc: 'Maintiens le clic en chute : parachute de toile, freine et plane' },
 ];
 export const modeById = id => MODES.find(m => m.id === id) || MODES[0];

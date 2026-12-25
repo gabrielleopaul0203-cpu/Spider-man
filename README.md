@@ -1,5 +1,7 @@
 # Spider-Man-
 
+**Swing City — version par Shiketsu.**
+
 Copie du jeu **Swingverse** d'**earthtojake** (Thompson Labs LLC), publiée ici avec le crédit de l'auteur.
 
 - Jeu original : https://swingverse.app

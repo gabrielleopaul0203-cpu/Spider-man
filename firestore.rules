@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /rooms/{code} {
+      allow get, create: if request.auth != null;
+      // Jeu du chat : seul un joueur présent dans le salon modifie son état.
+      allow update: if request.auth != null
+        && exists(/databases/$(db)/documents/rooms/$(code)/players/$(request.auth.uid));
+      match /players/{uid} {
+        allow read: if request.auth != null;
+        allow write: if request.auth != null && request.auth.uid == uid;
+      }
+      // Invitations au jeu du chat.
+      match /invites/{from} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null && request.auth.uid == from
+          && request.resource.data.from == from;
+        allow update: if request.auth != null
+          && (request.auth.uid == from || request.auth.uid == resource.data.to);
+        allow delete: if request.auth != null && request.auth.uid == from;
+      }
+    }
+  }
+}

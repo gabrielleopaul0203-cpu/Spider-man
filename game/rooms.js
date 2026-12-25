@@ -9,7 +9,7 @@ import { makeCode, normalizeCode, isStale, shouldPublish, colorFor, cleanName,
   createRoomLabel, inviteStatusAt, inviteRemainingMs, canSendInvite,
   inviteFields, INVITE_TTL_MS, INVITE_COOLDOWN_MS,
   shouldPublishRT, sampleSnapshots, RT_INTERP_DELAY_MS, RT_PUBLISH_MS, RT_PHONE_PUBLISH_MS,
-  selectPoseBones, encodePose, decodePose } from './roomcode.js';
+  selectPoseBones, encodePose, decodePose, countFreshPeers, rtShouldRun } from './roomcode.js';
 import { sfx } from './sfx.js';
 import { flashMsg } from './modes.js';
 
@@ -43,15 +43,32 @@ let myZapUntil = 0;
 // Zaps reçus déjà appliqués (clé `${uidAttaquant}|${zap}`), pour ne
 // ralentir qu'une seule fois par zap.
 let appliedZaps = new Set();
+// Sans base temps réel (config sans databaseURL, comme notre projet), les
+// positions passent par Firestore : un envoi au plus toutes les 0,7 s, et
+// seulement quand on bouge avec un autre joueur (quota gratuit : 20 000/jour).
+const FS_PUBLISH_MS = 700;
+const FS_INTERP_DELAY_MS = 900;
+// Invitations et jeu du chat refusés par les règles Firestore en place.
+let chatLocked = false;
+const CHAT_LOCKED = 'Le jeu du chat n’est pas encore activé sur le serveur (règles Firestore à mettre à jour). Le mode Libre fonctionne.';
 
 const $ = s => hub.querySelector(s);
 let pseudoInput = null; // élément caché : pas de querySelector à 25 Hz
 const pseudo = () => cleanName((pseudoInput ??= $('#hub-pseudo'))?.value);
 
 async function ensureAuth() {
+  // On attend que Firebase ait relu la session, sinon un compte Google déjà
+  // connecté serait remplacé par un compte invité.
+  await auth.authStateReady?.();
   if (auth.currentUser) return auth.currentUser;
-  const cred = await A.signInAnonymously(auth);
-  return cred.user;
+  try {
+    return (await A.signInAnonymously(auth)).user;
+  } catch (e) {
+    // Mode invité désactivé dans Firebase : les salons demandent le compte Google.
+    if (/admin-restricted-operation|operation-not-allowed/.test(e.code || ''))
+      throw new Error('Pour les salons, connecte-toi d’abord avec Google (section « Compte » ci-dessous), puis réessaie.');
+    throw e;
+  }
 }
 
 const roomMode = () => normalizeRoomMode(roomDoc?.gameMode);
@@ -127,19 +144,27 @@ async function joinRoom(code) {
   myZap = ''; myZapUntil = 0;
   appliedZaps.clear();
   invites.clear(); invitePrevStatus.clear(); inviteCooldownUntil = 0;
+  chatLocked = false;
   await publish(true);
   unsub = F.onSnapshot(F.collection(db, 'rooms', code, 'players'), qs => {
     const seen = new Set();
+    let arrived = false;
     qs.forEach(d => {
       seen.add(d.id);
       const data = d.data();
-      const p = peers.get(d.id);
+      let p = peers.get(d.id);
+      if (!p && d.id !== room.uid) arrived = true;
       if (p) p.data = data;
-      else peers.set(d.id, { data, cur: { x: data.x || 0, y: data.y || 0, z: data.z || 0, yaw: data.yaw || 0 }, avatar: null, pin: null });
-      if (d.id !== room.uid) checkIncomingZap(d.id, data.zap);
+      else peers.set(d.id, p = { data, cur: { x: data.x || 0, y: data.y || 0, z: data.z || 0, yaw: data.yaw || 0 }, avatar: null, pin: null });
+      if (d.id !== room.uid) {
+        checkIncomingZap(d.id, data.zap);
+        if (!rtdb) pushSnap(p, data);
+      }
     });
     for (const uid of [...peers.keys()]) if (!seen.has(uid)) dropPeer(uid);
     renderList();
+    // Sans base temps réel : un joueur arrive, je lui envoie ma position tout de suite.
+    if (!rtdb && arrived) publish(true);
     // Arrivée du 2e joueur : on commence à envoyer tout de suite.
     if (rtShouldRun(freshPeerCount()) && !wasDuo) { wasDuo = true; publishRT(true); }
   }, e => say('Salon : ' + (e.code || e.message)));
@@ -155,7 +180,11 @@ async function joinRoom(code) {
     qs.forEach(d => next.set(d.id, d.data()));
     invites = next;
     onInvites();
-  }, e => say('Invitation : ' + (e.code || e.message)));
+  }, e => {
+    if (e.code !== 'permission-denied') return say('Invitation : ' + (e.code || e.message));
+    chatLocked = true;
+    if (roomMode() === 'chat') say(CHAT_LOCKED);
+  });
   startRT(code);
   setRoomUI();
   say(roomMode() === 'chat'
@@ -183,7 +212,7 @@ async function createRoom() {
   throw new Error('Impossible de générer un code libre, réessaie.');
 }
 
-async function leaveRoom(silent = false) {
+export async function leaveRoom(silent = false) {
   if (!room) return;
   const { code, uid } = room;
   room = null;
@@ -319,14 +348,22 @@ function publishRT(force = false) {
   D.set(rtRef, next).catch(() => {});
 }
 
+// Repli Firestore : 0,7 s écoulées et assez bougé depuis le dernier envoi ?
+const movedSince = (prev, next) => next.ts - prev.ts >= FS_PUBLISH_MS && (
+  Math.hypot(next.x - prev.x, next.y - prev.y, next.z - prev.z) > 0.3
+  || Math.abs(next.yaw - prev.yaw) > 0.15 || next.mode !== prev.mode);
+
 async function publish(force = false) {
   if (!room) return;
   if (publishing) { if (force) publishQueuedForce = true; return; }
-  const next = localState();
-  // Firestore : heartbeat lent (10 s) + forcé (join/zap/pseudo). Le temps
-  // réel passe par RTDB (~25 Hz), donc le quota écritures reste minuscule.
+  // Sans base temps réel, à deux, Firestore porte aussi les mouvements (vitesse + pose).
+  const live = !rtdb && rtShouldRun(freshPeerCount());
+  const next = localState(live);
+  // Firestore : heartbeat lent (10 s) + forcé (join/zap/pseudo). Avec RTDB
+  // (~25 Hz) rien d'autre ; sans, on ajoute les mouvements (repli ci-dessus).
   if (!force && lastSent && next.ts - lastSent.ts < 10000
-      && next.name === lastSent.name && next.zap === lastSent.zap) return;
+      && next.name === lastSent.name && next.zap === lastSent.zap
+      && !(live && movedSince(lastSent, next))) return;
   publishing = true;
   try {
     await F.setDoc(F.doc(db, 'rooms', room.code, 'players', room.uid), next);
@@ -337,6 +374,24 @@ async function publish(force = false) {
     publishing = false;
     if (publishQueuedForce) { publishQueuedForce = false; publish(true); }
   }
+}
+
+// Repli Firestore : même file d'échantillons que le temps réel, pour que
+// l'avatar glisse entre deux envois au lieu de sauter.
+function pushSnap(p, data) {
+  const snaps = p.snaps || (p.snaps = []);
+  const last = snaps[snaps.length - 1];
+  if (last && !(data.ts > last.ts)) return;
+  const now = Date.now();
+  // Après une pause (joueur immobile), il n'a bougé que depuis l'envoi précédent.
+  if (last && now - last.t > 2 * FS_PUBLISH_MS)
+    snaps.push({ ...last, t: now - FS_PUBLISH_MS, vx: 0, vy: 0, vz: 0 });
+  snaps.push({
+    t: now, ts: data.ts, x: data.x || 0, y: data.y || 0, z: data.z || 0,
+    yaw: data.yaw || 0, vx: data.vx || 0, vy: data.vy || 0, vz: data.vz || 0,
+    pose: decodePose(data.pose),
+  });
+  while (snaps.length > 24) snaps.shift();
 }
 
 /* ---------- Toile électrique (zap) ---------- */
@@ -570,7 +625,7 @@ function pointSegDist(pt, a, b) {
 
 /* Arbitrage hôte, appelé 4 fois/s depuis frame(). */
 function tagTick() {
-  if (!room || roomMode() !== 'chat' || !roomDoc) return;
+  if (!room || roomMode() !== 'chat' || !roomDoc || chatLocked) return;
   const now = Date.now();
   const fresh = freshPeers();
   const count = 1 + fresh.length;
@@ -674,7 +729,10 @@ function updateTagBanner() {
     }
   }
   let text, sub = '';
-  if (st === 'waiting') {
+  if (chatLocked) {
+    text = '🐱 Le chat est indisponible';
+    sub = 'règles Firebase à mettre à jour';
+  } else if (st === 'waiting') {
     text = fresh.length ? '🐱 Le chat va commencer…' : '🐱 En attente d’un 2e joueur…';
     sub = 'donne le code ' + room.code + ' à ton ami';
   } else if (st === 'countdown') {
@@ -749,7 +807,7 @@ async function sendInvite(toUid, toName) {
       inviteFields(room.uid, pseudo(), toUid, now));
     flashMsg(`🐱 Invitation envoyée à ${toName} (15 s pour répondre)`);
     sfx('tick');
-  } catch (e) { say('Invitation impossible : ' + (e.code || e.message)); }
+  } catch (e) { say(e.code === 'permission-denied' ? CHAT_LOCKED : 'Invitation impossible : ' + (e.code || e.message)); }
 }
 
 async function answerInvite(accept) {
@@ -893,10 +951,10 @@ function frame() {
   for (const [uid, p] of peers) {
     if (uid === room.uid) continue;
     const fresh = !isStale(p.data.ts, Date.now());
-    // Rendu ~75 ms dans le passé : interpolation entre snapshots RTDB
-    // (~25 Hz) + extrapolation bornée par la vitesse si retard réseau.
+    // Rendu un peu dans le passé : interpolation entre snapshots (RTDB ~25 Hz,
+    // ou Firestore ~1,4 Hz) + extrapolation bornée par la vitesse si retard.
     const sampled = p.snaps?.length
-      ? sampleSnapshots(p.snaps, Date.now() - RT_INTERP_DELAY_MS) : null;
+      ? sampleSnapshots(p.snaps, Date.now() - (rtdb ? RT_INTERP_DELAY_MS : FS_INTERP_DELAY_MS)) : null;
     if (sampled) {
       p.cur.x = sampled.x; p.cur.y = sampled.y; p.cur.z = sampled.z;
       p.cur.yaw = sampled.yaw;
@@ -1056,6 +1114,8 @@ export function initRooms(deps) {
     if (rtRef) D.remove(rtRef).catch(() => {}); // + onDisconnect en secours
   });
   setInterval(renderList, 5000);
+  // Sans base temps réel : onglet caché = plus d'images, on garde la présence.
+  setInterval(() => { if (room && !rtdb && document.hidden) publish(); }, 1000);
   // Positions temps réel ~25 Hz (toiles23) : uniquement en salon, et
   // shouldPublishRT ne laisse passer que mouvement/pose/heartbeat.
   setInterval(() => { if (room) publishRT(); }, RT_PUBLISH_MS);
