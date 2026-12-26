@@ -35,6 +35,7 @@ import { sv, el } from './util.js';
 import * as Cb from './combat.js';
 import { sfx } from './sfx.js';
 import { getMode, modeById, flashMsg } from './modes.js';
+import * as fx from './webfx.js';   // tout le visuel des toiles (aucune physique)
 
 const HAND = 1.28;          // hauteur de la main au-dessus des pieds
 const POSE_HOLD = 0.3;
@@ -84,17 +85,47 @@ export function fixedSwing(dist, rise) {
   return locked() && dist >= 0.8;
 }
 export const forcedHand = () => activeSlot()?.hand || 0;
-/* Couleur du fil natif (fiber) selon le mode ; classique = couleur du jeu. */
-export function tint() {
-  const s = activeSlot();
-  if (!s || s.mode === 'classic') return null;
-  const hex = modeById(s.mode).color;
-  const n = parseInt(hex.slice(1), 16);
+/* ---------- Aspect du fil natif (fiber), main par main ----------
+   Le moteur demande, pour chaque main, la couleur et la forme du fil. On
+   retient le mode de la toile que cette main dessine : la couleur reste
+   juste pendant le fondu du lâcher, et revient à celle du jeu en classique. */
+const look = [0, 1].map(() => ({ mode: null, shotAt: 0, attachAt: -9, on: false, splatted: null,
+  wx: 0, wy: 0, wz: 0, wt: -1e9, style: {} }));
+const DOUBLE_TINT = ['#e07dff', '#8fa8ff'];   // gauche / droite bien distinctes
+const AUTO_TINT = ['#54f0ff', '#62c4ff'];
+const modeColor = (mode, d) =>
+  mode === 'double' ? DOUBLE_TINT[d] : mode === 'auto' ? AUTO_TINT[d] : modeById(mode).color;
+export function tint(d) {
+  const h = look[d];
+  if (!h || !h.mode || h.mode === 'classic') return null;
+  const n = parseInt(modeColor(h.mode, d).slice(1), 16);
   // Élastique (toiles10) : la couleur s'intensifie avec le temps de tension,
   // on voit le lance-pierre se charger — visuel seulement, physique intacte.
-  const k = s.mode === 'elastic' && tied(s)
-    ? 1.5 + Math.min(1.3, Math.max(0, clock - s.shotAt) * 0.8) : 1.35;
+  const k = h.mode === 'elastic' && h.on
+    ? 1.5 + Math.min(1.3, Math.max(0, clock - h.shotAt) * 0.8) : 1.35;
   return [((n >> 16) & 255) / 255 * k, ((n >> 8) & 255) / 255 * k, (n & 255) / 255 * k];
+}
+/* w = épaisseur, s0 = affaissement permanent, sg = affaissement quand le fil
+   est mou, tr = tremblement (m), pu = éclats qui filent vers l'accroche. */
+export function style(d) {
+  const h = look[d];
+  if (!h || !h.mode) return null;
+  const st = h.style, held = h.on ? Math.max(0, clock - h.shotAt) : 0;
+  const flash = Math.max(0, 1 - (clock - h.attachAt) / 0.35);
+  st.w = 1; st.s0 = 0; st.sg = 0.02; st.tr = 0; st.pu = 0;
+  switch (h.mode) {
+    case 'classic': st.s0 = 0.004; st.sg = 0.05; break;          // net, mou seulement sans tension
+    case 'zip':                                                    // le fil se resserre et file
+      st.w = 1.3 - 0.45 * Math.min(1, held / 1.4); st.sg = 0.006; st.tr = 0.03; st.pu = 1; break;
+    case 'elastic': {                                              // s'étire, s'affine, tremble
+      const c = Math.max(0, Math.min(1, (held - 0.15) / 1.45));
+      st.w = 1.9 - 1.05 * c; st.sg = 0.03; st.tr = 0.22 * Math.max(0, Math.min(1, (held - 0.45) / 1.1)); break;
+    }
+    case 'longue': st.w = 0.6; st.sg = 0.012; break;               // fil fin
+    case 'double': st.w = 1.3; st.sg = 0.028; break;
+    case 'auto': st.w = 1.05; st.pu = flash * 1.3; break;          // petit éclat à l'accroche
+  }
+  return st;
 }
 
 function hand() {
@@ -141,7 +172,7 @@ export function press(key, src = 'api', opts = {}) {
   }
   const pr = opts.candidate ? { state: 'ok', point: opts.candidate } : probeNow();
   if (s.mode === 'filet') {          // filet trampoline : plateforme horizontale, pas d'accroche
-    placeNet(pr); s.state = 'spent'; s.candidate = null; s.hold = POSE_HOLD;
+    placeNet(pr, s); s.state = 'spent'; s.candidate = null; s.hold = POSE_HOLD;
     sfx('web'); sv().crossPulse?.(); return;
   }
   // Point EXACT visé, verrouillé pour tout le maintien du clic. Il ne sera
@@ -427,7 +458,7 @@ const holding = () => false;
    strand(d) donne le point d'accroche du fil d (0 = gauche, 1 = droite).
    Le fil, son arc, sa tension et la pose du bras sont ceux du jeu d'origine,
    synchronisés avec le balancement. Plus aucun cylindre maison. */
-function strand(d) {
+function strandTarget(d) {
   const e = eng();
   if (!e?.act.anchor || !attachedSlot) return null;
   const s = slots[d];
@@ -435,142 +466,83 @@ function strand(d) {
   if (s.mode === 'double' && s.held && attachedSlot.mode === 'double') return doubleAnchor2;
   return null;
 }
-const wrist = (d, gw) => gw;   // poignet natif, aucun décalage maison
+function strand(d) {
+  const a = strandTarget(d), h = look[d];
+  if (a) {
+    const s = slots[d];
+    h.mode = s === attachedSlot ? attachedSlot.mode : 'double';
+    if (!h.on) { h.attachAt = clock; h.on = true; }
+    h.shotAt = s.shotAt;
+  } else h.on = false;
+  return a;
+}
+/* Poignet natif, aucun décalage maison : on note juste où il est, pour
+   attacher les suspentes et les effets exactement aux mains. */
+const wrist = (d, gw) => {
+  const h = look[d];
+  h.wx = gw.x; h.wy = gw.y; h.wz = gw.z; h.wt = performance.now();
+  return gw;
+};
+const freshWrist = d => performance.now() - look[d].wt < 120 ? { x: look[d].wx, y: look[d].wy, z: look[d].wz } : null;
 
-/* ---------- Visuel restant : voile parachute ---------- */
-const vis = { canopy: null };
+/* ---------- Visuels hors fil : voile, filet, impacts (game/webfx.js) ---------- */
 function hideVisual(s) {}   // fils natifs du moteur, rien à masquer ici
 function handPos(s) {
   const e = eng(), y = e.ctl.yaw, side = s.hand === 1 ? 0.38 : -0.38;
   return { x: e.pos.x + Math.cos(y) * side, y: e.pos.y + HAND, z: e.pos.z - Math.sin(y) * side };
 }
-function updateVisuals() {
-  try {
-    const T = sv().T, scene = sv().scene;
-    if (!T?.Mesh || !scene || !eng()) return;
-    updatePara(T, scene);
-  } catch {}
+const paraOn = () => playing() && airNow() && slots.some(s => s.mode === 'para' && s.held && s.state === 'para');
+function updateVisuals(camera = sv().camera) {
+  const e = eng();
+  if (!e || !sv().T) return;
+  fx.parachute(paraOn(), { now: clock, pos: e.pos, vel: e.vel, yaw: e.ctl.yaw, camera,
+    wrists: [freshWrist(0), freshWrist(1)] });
+}
+/* Une fois par image, juste avant le rendu : on dessine l'état du moment. */
+function frameFx(camera) {
+  if (!eng() || !sv().T) return;
+  const lines = [];
+  let far = null;
+  for (const d of [0, 1]) {
+    const h = look[d];
+    const a = playing() ? strandTarget(d) : null;
+    if (!a) { h.splatted = null; continue; }
+    const from = freshWrist(d) || handPos(slots[d]);
+    if (!h.splatted || dist(h.splatted, a) > 1.2) {       // nouvelle accroche : toile collée + éclat
+      h.splatted = { x: a.x, y: a.y, z: a.z };
+      const color = modeColor(h.mode || 'classic', d), n = fx.surfaceNormal(a, from);
+      fx.splat(a, n, color, clock, { size: h.mode === 'longue' ? 2.8 : 1.7 });
+      fx.burst(a, n, color, clock, h.mode === 'auto' || h.mode === 'longue' ? 1.4 : 1);
+    }
+    if (h.mode === 'zip') lines.push({ from, to: a });
+    if (h.mode === 'longue') far = { point: a, meters: dist(from, a) };
+  }
+  fx.sparks(lines, clock);
+  fx.farMarker(far?.point, camera, far?.meters);
+  updateVisuals(camera);
+  for (const net of nets) net.fx?.update(net.age);
+  fx.frame(clock);
+}
+let renderHooked = false, fxBroken = false, world = null;
+/* La scène de la ville est celle qui porte le fil natif (« Silverpoint »). */
+const isWorld = sc => sc === world ||
+  !!(sc?.children.some(o => o.name === 'Silverpoint') && (world = sc));
+function hookRender() {
+  const g = window.__sv;
+  if (renderHooked || !g) return;
+  renderHooked = true;   // après la vue première personne : la caméra est déjà placée
+  const prev = g.beforeRender;
+  g.beforeRender = (scene, camera) => {
+    prev?.(scene, camera);
+    if (camera !== g.camera || !isWorld(scene)) return;
+    fx.useScene(scene);
+    try { frameFx(camera); }
+    catch (err) { if (!fxBroken) { fxBroken = true; console.error('visuels des toiles', err); } }
+  };
 }
 
-/* ---------- Parachute toile (toiles10, refait à la demande de Léo-Paul :
-   « là t'as juste mis un dôme blanc... Fais un truc avec des toiles, un
-   motif et qui bouge avec le personnage et qui est pas indépendant ») ----------
-   Voile ambrée translucide + motif toile ÉPAIS et contrasté en vrais tubes
-   3D fusionnés en un seul mesh (les lignes 1 px de toiles10 étaient
-   invisibles : d'où le « dôme blanc ») : 12 radiaux épais, 6 anneaux
-   festonnés épais, bord festonné, évent central. Tout (voile, motif,
-   suspentes) est UN groupe positionné chaque frame exactement sur le
-   personnage (offset fixe, aucun retard/traînée/balancement propre) :
-   il bouge AVEC lui, incliné selon sa vitesse. Suspentes rigides dans le
-   groupe, du bord jusqu'aux mains. Déploiement/fermeture par échelle. */
-const PARA_R = 3.1, PARA_TH = Math.PI * 0.60, PARA_SY = 0.60, PARA_Y = 3.35;
-let paraT = 0, paraClock = 0;   // 0 fermé -> 1 ouvert
-function paraPoint(th, ph, sag = 0) {
-  const r = PARA_R * (1 - sag);
-  return [r * Math.sin(th) * Math.cos(ph), PARA_R * Math.cos(th) * PARA_SY + sag * 0.4,
-          r * Math.sin(th) * Math.sin(ph)];
-}
-/* Tubes fusionnés : segments {a,b,r} -> un seul mesh (prismes 6 côtés). */
-function tubeMesh(T, segs, mat) {
-  const pos = [], idx = [];
-  for (const { a, b, r } of segs) {
-    let dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-    const len = Math.hypot(dx, dy, dz) || 1; dx /= len; dy /= len; dz /= len;
-    const up = Math.abs(dy) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-    let ux = dy * up[2] - dz * up[1], uy = dz * up[0] - dx * up[2], uz = dx * up[1] - dy * up[0];
-    const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
-    const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
-    const base = pos.length / 3, SIDES = 6;
-    for (const p of [a, b]) for (let i = 0; i < SIDES; i++) {
-      const c = Math.cos(i / SIDES * Math.PI * 2) * r, s2 = Math.sin(i / SIDES * Math.PI * 2) * r;
-      pos.push(p[0] + ux * c + vx * s2, p[1] + uy * c + vy * s2, p[2] + uz * c + vz * s2);
-    }
-    for (let i = 0; i < SIDES; i++) {
-      const j = (i + 1) % SIDES;
-      idx.push(base + i, base + SIDES + i, base + j, base + j, base + SIDES + i, base + SIDES + j);
-    }
-  }
-  const g = new T.Geom();
-  g.setAttribute('position', new T.Attr(new Float32Array(pos), 3));
-  g.setIndex?.(idx);
-  const mesh = new T.Mesh(g, mat);
-  mesh.userData.segments = segs.length;
-  mesh.userData.maxR = Math.max(...segs.map(s => s.r));
-  return mesh;
-}
-function buildPara(T, scene) {
-  const g = new T.Group();
-  // Voile ambrée translucide (pas blanche : le motif crème doit ressortir)
-  const canopy = new T.Mesh(new T.Sphere(PARA_R, 36, 16, 0, Math.PI * 2, 0.16, PARA_TH - 0.16),
-    new T.Basic({ color: new T.Color('#e8a33d'), transparent: true, opacity: 0.55, side: 2, depthWrite: false }));
-  canopy.scale.y = PARA_SY;
-  g.add(canopy);
-  const SPOKES = 12, segs = [];
-  for (let i = 0; i < SPOKES; i++) {           // radiaux ÉPAIS évent -> bord
-    const ph = i / SPOKES * Math.PI * 2;
-    let prev = paraPoint(0.16, ph);
-    for (let j = 1; j <= 5; j++) {
-      const pt = paraPoint(0.16 + (PARA_TH - 0.16) * j / 5, ph);
-      segs.push({ a: prev, b: pt, r: 0.045 }); prev = pt;
-    }
-  }
-  for (let ring = 1; ring <= 6; ring++) {      // anneaux festonnés ÉPAIS
-    const th = 0.16 + (PARA_TH - 0.16) * ring / 6, N = 48;
-    let prev = null, first = null;
-    for (let j = 0; j <= N; j++) {
-      const ph = j / N * Math.PI * 2;
-      const sag = 0.055 * (0.5 - 0.5 * Math.cos(ph * SPOKES)) * (ring / 6);
-      const pt = paraPoint(th, ph, sag);
-      if (prev) segs.push({ a: prev, b: pt, r: ring === 6 ? 0.06 : 0.038 });
-      else first = pt;
-      prev = pt;
-    }
-  }
-  const motif = tubeMesh(T, segs,
-    new T.Basic({ color: new T.Color('#fff8ea'), transparent: true, opacity: 1, side: 2 }));
-  motif.userData.motif = true;
-  g.add(motif);
-  // Suspentes rigides DANS le groupe : bord -> mains (local, offset fixe).
-  const lineSegs = [], rimLocal = [];
-  for (let i = 0; i < 8; i++) {
-    const ph = i / 8 * Math.PI * 2 + Math.PI / 8;
-    const rim = paraPoint(PARA_TH, ph, 0.02);
-    rimLocal.push(rim);
-    const handLocal = [i % 2 === 0 ? 0.38 : -0.38, HAND - PARA_Y, 0];
-    lineSegs.push({ a: rim, b: handLocal, r: 0.028 });
-  }
-  const lines = tubeMesh(T, lineSegs,
-    new T.Basic({ color: new T.Color('#fff8ea'), transparent: true, opacity: 0.95, side: 2 }));
-  g.add(lines);
-  scene.add(g);
-  vis.canopy = g; vis.paraLines = [lines]; vis.paraRim = rimLocal; vis.paraMotif = motif;
-}
-function updatePara(T, scene) {
-  const on = playing() && airNow() && slots.some(s => s.mode === 'para' && s.held && s.state === 'para');
-  if (!vis.canopy) paraClock = clock;
-  const dt = Math.min(0.05, Math.max(0, clock - paraClock)); paraClock = clock;
-  paraT = Math.max(0, Math.min(1, paraT + (on ? dt / 0.28 : -dt / 0.18)));
-  if (!vis.canopy) { if (!on) return; buildPara(T, scene); }
-  const g = vis.canopy, show = paraT > 0.01;
-  g.visible = show;
-  if (!show) return;
-  const e = eng(), p = e.pos, v = e.vel, yaw = e.ctl.yaw;
-  const ease = 1 - Math.pow(1 - paraT, 3);
-  const sxz = 0.25 + 0.75 * ease, sy = 0.35 + 0.65 * ease;
-  g.scale.set(sxz, sy, sxz);
-  // Attaché AU personnage : offset fixe, aucun retard, aucune traînée,
-  // aucun balancement propre — il bouge exactement avec lui.
-  g.position.set(p.x, p.y + PARA_Y, p.z);
-  const fwd = v.x * Math.sin(yaw) + v.z * Math.cos(yaw);
-  const side = v.x * Math.cos(yaw) - v.z * Math.sin(yaw);
-  g.rotation.set(
-    Math.max(-0.3, Math.min(0.3, fwd * 0.012)),
-    yaw,
-    Math.max(-0.3, Math.min(0.3, -side * 0.012)));
-}
-
-/* ---------- Filet trampoline (inchangé) ---------- */
-function placeNet(pr) {
+/* ---------- Filet trampoline (pose et rebond inchangés) ---------- */
+function placeNet(pr, s) {
   const e = eng();
   let c;
   if (pr.point) {
@@ -588,32 +560,19 @@ function placeNet(pr) {
       c = { x: e.pos.x + Math.sin(y) * 14, y: e.pos.y - 3, z: e.pos.z + Math.cos(y) * 14 };
     }
   }
-  const net = { ...c, age: 0, mesh: null };
+  const net = { ...c, age: 0, fx: null };
   nets.push(net);
   while (nets.length > 3) removeNet(nets[0]);
-  buildNetMesh(net);
+  try {
+    net.fx = fx.createNet(net, clock);
+    fx.shot(freshWrist(s.d) || handPos(s), { x: c.x, y: c.y + 0.75, z: c.z }, modeById('filet').color, clock);
+  } catch (err) { console.warn('dessin du filet', err); }
   flashMsg('🥅 Filet posé');
 }
 function removeNet(net) {
   const i = nets.indexOf(net); if (i >= 0) nets.splice(i, 1);
-  if (net.mesh?.parent) net.mesh.parent.remove(net.mesh);
-  net.mesh = null;
-}
-function buildNetMesh(net) {
-  try {
-    const T = sv().T, scene = sv().scene;
-    if (!T?.Mesh || !T.Circle || !scene) return;
-    const mat = new T.Basic({ color: new T.Color('#9ff0e0'), wireframe: true, transparent: true, opacity: 0.75, side: 2 });
-    const disc = new T.Mesh(new T.Circle(6, 24), mat);
-    disc.rotation.x = -Math.PI / 2;
-    const fill = new T.Mesh(new T.Circle(6, 24), new T.Basic({ color: new T.Color('#9ff0e0'), transparent: true, opacity: 0.16, side: 2 }));
-    fill.rotation.x = -Math.PI / 2; fill.position.y = -0.03;
-    const rim = new T.Mesh(new T.Circle(6.15, 24), new T.Basic({ color: new T.Color('#201b34'), wireframe: true, transparent: true, opacity: 0.5, side: 2 }));
-    rim.rotation.x = -Math.PI / 2; rim.position.y = -0.06;
-    const g = new T.Group(); g.add(disc, fill, rim);
-    g.position.set(net.x, net.y, net.z);
-    scene.add(g); net.mesh = g; net.mat = mat;
-  } catch {}
+  net.fx?.remove();
+  net.fx = null;
 }
 let prevY = null;
 function updateNets(dt) {
@@ -623,11 +582,11 @@ function updateNets(dt) {
   for (const net of [...nets]) {
     net.age += dt;
     if (net.age > 10) { removeNet(net); continue; }
-    if (net.mat) net.mat.opacity = net.age > 8 ? 0.75 * (10 - net.age) / 2 : 0.75;
     const crossed = prevY >= net.y - 0.3 && p.y <= net.y + 1.0;
     const inside = p.y > net.y - 1.5 && p.y < net.y + 0.9;
     if (v.y < -1 && (crossed || inside) &&
         Math.hypot(p.x - net.x, p.z - net.z) < 6.2) {
+      net.fx?.impact(p.x - net.x, p.z - net.z, -v.y, net.age);   // cuvette + ondes
       v.y = Math.min(38, Math.max(21, -v.y * 1.02));
       if (e.act.mode !== 'swing') e.mode('air');
       sfx('whoosh'); flashMsg('🥅 Rebond !');
@@ -882,9 +841,7 @@ let tickKey = '';
 function tick() {
   requestAnimationFrame(tick);
   if (document.hidden) return;
-  if (vis.canopy?.visible ||
-      slots.some(s => s.mode === 'para' && s.held))
-    updateVisuals();
+  hookRender();
   const on = playing();
   if (touch && !btns && document.body) buildTouch();
   const key = [on, S.L.held, S.R.held, tied(S.L), tied(S.R), S.L.state, S.R.state].join('|');
@@ -903,18 +860,13 @@ requestAnimationFrame(tick);
 /* ---------- Branchements ---------- */
 const api = {
   input, pre, post, strand, wrist, press, release, leap, ropeHeldNow, cutAll, keep, holding, reach, slots, S, updateVisuals,
-  cast, forcedHand, pickScale, tint, locked, fixedSwing, wallGuard,
+  cast, forcedHand, pickScale, tint, style, locked, fixedSwing, wallGuard,
   autoState, desiredDirection, findAutoAnchor, setAutoInput,
   visuals: () => slots.map(s => { const t = strand(s.d); return { key: s.key, visible: !!t,
     mid: t ? { x: (handPos(s).x + t.x) / 2, y: (handPos(s).y + t.y) / 2, z: (handPos(s).z + t.z) / 2 } : null,
     len: t ? dist(handPos(s), t) : 0 }; }),
   nets, applySlow, slowed: () => clock < slowUntil,
-  paraVisual: () => ({ open: paraT, visible: !!vis.canopy?.visible,
-    children: vis.canopy?.children?.length || 0,
-    pos: vis.canopy ? { x: vis.canopy.position.x, y: vis.canopy.position.y, z: vis.canopy.position.z } : null,
-    motifSegments: vis.paraMotif?.userData.segments || 0,
-    motifR: vis.paraMotif?.userData.maxR || 0,
-    lineSegments: vis.paraLines?.[0]?.userData.segments || 0 }),
+  paraVisual: fx.paraInfo,
   state: () => slots.map(s => ({ key: s.key, state: s.state, held: s.held, mode: s.mode,
     engine: tied(s), anchor: tied(s) ? { x: eng().act.anchor.x, y: eng().act.anchor.y, z: eng().act.anchor.z } : null })),
 };

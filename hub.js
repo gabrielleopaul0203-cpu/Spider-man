@@ -5,8 +5,8 @@ import { initRooms, leaveRoom, currentRoom } from './game/rooms.js';
 
 // Source unique de la version : badge accueil/chargement + pied du menu.
 // À incrémenter à CHAQUE déploiement (avec le ?v= de index.html).
-const VERSION_ID = 'v20261224-toiles33-shiketsu';
-const VERSION = VERSION_ID + ' · toile exactement où tu vises, point fixe, balancement fluide.';
+const VERSION_ID = 'v20261226-toiles34-shiketsu';
+const VERSION = VERSION_ID + ' · nouveaux visuels des toiles : filet tissé, voile de soie, accroches.';
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const configured = !!(firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).startsWith('COLLE'));
 const $ = (s, r = document) => r.querySelector(s);
@@ -20,7 +20,7 @@ const store = {
 const hub = el('div', { id: 'hub' });
 hub.innerHTML = `
 <div class="card">
-  <img class="game-logo-img" src="./logo.webp?v=20261224-toiles33-shiketsu" alt="Logo Swing City : silhouette qui se balance entre deux tours au crépuscule" width="512" height="512">
+  <img class="game-logo-img" src="./logo.webp?v=20261226-toiles34-shiketsu" alt="Logo Swing City : silhouette qui se balance entre deux tours au crépuscule" width="512" height="512">
   <h1 class="game-logo">Swing <span>City</span></h1>
   <p class="version-badge" id="hub-version-badge">Version ${VERSION_ID}</p>
   <p class="creator">Swing City — créé par Léo-Paul</p>
